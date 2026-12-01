@@ -1,11 +1,20 @@
-"""Hangman. In the room: !hangman to start, !guess e (or a whole word), !stop.
+"""Word games: Hangman and Wordly. In the room:
+
+  !hangman   start Hangman, then !guess e (or a whole word)
+  !wordly    start Wordly: find the 5-letter word in 6 tries, then !w crane
+  !stop      stop the games
+
+Wordly marks each guess: 🟩 right letter, right place; 🟨 in the word, but
+elsewhere; ⬛ not in the word. Everyone in the room plays the same game.
 
 Words come from about 1,000 common English words (5-10 letters), listed at the
-bottom. In 18+ rooms (like the NSFW Den) some rounds use a dirty word instead.
+bottom (Wordly uses the 5-letter ones). In 18+ rooms (like the NSFW Den) some
+rounds use a dirty word instead.
 """
 
 import random
 import sys
+from collections import Counter
 
 from puretalk import Bot
 
@@ -61,10 +70,78 @@ async def guess(msg, args):
     await bot.say(board())
 
 
+# ---------------------------------------------------------------- Wordly
+
+wordly = {}  # word, rows (one line per guess), out (letters not in the word)
+TRIES = 6
+
+
+def marks(guess, word):
+    """🟩🟨⬛ for each letter. A letter is only 🟨 as many times as the word still has it."""
+    result = ["⬛"] * len(word)
+    left = Counter(w for g, w in zip(guess, word) if g != w)
+    for i, (g, w) in enumerate(zip(guess, word)):
+        if g == w:
+            result[i] = "🟩"
+        elif left[g]:
+            result[i] = "🟨"
+            left[g] -= 1
+    return "".join(result)
+
+
+def wordly_board(final=False):
+    rows = "\n".join(wordly["rows"]) or "(no guesses yet)"
+    if final:
+        return rows
+    out = " ".join(sorted(wordly["out"])) or "-"
+    tries = TRIES - len(wordly["rows"])
+    return f"{rows}\n{tries} {'try' if tries == 1 else 'tries'} left   not in it: {out}"
+
+
+async def wordly_finish(text):
+    await bot.say(
+        f"{text}\n{wordly_board(final=True)}\nThe word was {wordly['word'].upper()}."
+    )
+    wordly.clear()
+
+
+@bot.command("wordly")
+async def wordly_start(msg, args):
+    if wordly:
+        return await msg.reply(f"A Wordly game is running:\n{wordly_board()}")
+    dirty = bot.room_is_nsfw and random.random() < NSFW_SHARE
+    words = [w for w in (NSFW_WORDS if dirty else WORDS) if len(w) == 5]
+    wordly.update(word=random.choice(words), rows=[], out=set())
+    await bot.say(
+        f"🟩 Wordly{' 🔞' if dirty else ''}! Find the 5-letter word in {TRIES} tries."
+        f" Guess with !w <word>\n🟩 right place  🟨 wrong place  ⬛ not in it"
+    )
+
+
+@bot.command("w")
+async def wordly_guess(msg, args):
+    g = args.lower().strip()
+    if not wordly:
+        return
+    if len(g) != 5 or not g.isalpha():
+        return await msg.reply("Guess a 5-letter word, like !w crane")
+    word = wordly["word"]
+    wordly["rows"].append(f"{marks(g, word)}  {' '.join(g.upper())}  ({msg.sender})")
+    wordly["out"] |= {c.upper() for c in g if c not in word}
+    if g == word:
+        n = len(wordly["rows"])
+        return await wordly_finish(f"🎉 {msg.sender} got it in {n}/{TRIES}!")
+    if len(wordly["rows"]) >= TRIES:
+        return await wordly_finish("💀 Out of tries.")
+    await bot.say(wordly_board())
+
+
 @bot.command("stop")
 async def stop(msg, args):
     if game:
-        await finish("Game stopped.")
+        await finish("Hangman stopped.")
+    if wordly:
+        await wordly_finish("Wordly stopped.")
 
 
 # About 1,000 common English words of 5-10 letters.
@@ -147,27 +224,99 @@ unicorn vampire velvet volcano waffle walnut walrus warrior whisper whistle wiza
 # Only used in 18+ rooms, for about NSFW_SHARE of the rounds.
 NSFW_SHARE = 0.3
 NSFW_WORDS = """
-afterglow allure amorous aroused backless bikini blindfold blowjob blush bodice bondage boner
-boobies booty boudoir braless brazen breasts breathless bukkake butthole caress catsuit centerfold
-chastity cheeky choker cleavage climax clitoris cockring condom corset cougar craving creampie
-cuddle cupid curves deepthroat dildo doggy dominatrix ecstasy edging embrace enchant entice
-erection erogenous erotic erotica escort euphoria fantasy fetish fingering fishnets flirt flirty
-fondle foreplay frisky gangbang garter gigolo glamour goddess groan handcuffs handjob harem
-heartthrob hedonist hentai hickey honeymoon horndog horny hottie impulse indulge innuendo intimate
-jerking jiggle juicy kamasutra kinky kissable kisses lapdance latex libido licking lingerie
-lipstick lovebite lovemaking lover lovesick lubricant lustful makeout massage mattress midnight
-miniskirt missionary mistletoe mistress moaning moist motorboat naked naughty necking nibble
-nightcap nightgown nightie nipple nipples nudity nylon orgasm panties passion peaches petting
-pinup playmate playroom pleasure poledance polyamory pornstar pouty provoke pucker quickie quiver
-randy rapture raunchy ravish rimjob rimming risque romance romping rubdown satin saucy scandal
-scantily scissoring seduce seductive sensual sensuous sexiness sexpot sexting sexual shagging
-shibari shimmy shiver showgirl silky sinful sixtynine sizzle skimpy skinnydip sleepwear slippery
-smoldering smooch smutty snogging snuggle spanking spicy spooning squeeze squirting stamina steamy
-stiletto stockings straddle strapless strapon stripper striptease strokes studly submissive
-succubus sultry sweaty sweetheart swinger swoon taboo tantric tease tempting temptress thighs thong
-threesome thrill throbbing thrust tickle ticklish tingle titillate titties tongue topless tryst
-twerking undies undress underwear unzip vibrator vixen voyeur vulva wanking wanton waxplay whipped
-wicked wildcat winking yearning yummy
+adoring adult affair afterglow allure alluring amorous aphrodisiac ardent ardor arousal arouse
+aroused assless attractive autoerotic babydoll backless bareback bathrobe bawdy bedroom bedsheet
+beguile beloved bikini biting blindfold bliss blissful bloomers blowjob blowup blush bodice
+bodycon bodysuit boink bombshell bondage boner boning boobies boobs booty boudoir bouncy boxers
+braless bralette brazen breasts breathless breathy briefs brothel bubblebath bukkake bulge
+burlesque bustier busty butthole buttock buttocks buxom camgirl camisole canoodle captivating
+caress carnal catcall catsuit centerfold champagne chastity cheeks cheeky chemise choker
+cleavage clench climax climaxing clingy clitoris cockring coitus collar comely commando concubine
+condom consensual contour coquette corset corsetry cougar courtesan covet cowgirl craving
+creampie creamy crotch crotchless cuddle cuddles cunnilingus cupid curves curvy cybersex
+dalliance daring darling debauch debauchery decadent decollete deepthroat deflower delectable
+delight desire desiring desirous devotion dildo dirty disheveled disrobe divan doggy dominance
+dominant dominate dominatrix drench drenched dripping drool drooling earlobe earthy ecstasy
+ecstatic edging elope embrace empress enamored enchant enchanting encore endearing enrapture
+entangle enthrall entice enticing entwine erection erogenous erotic erotica eroticism escapade
+escort euphoria euphoric excite excited exciting exhibition exotic explicit exposed exposure
+fantasy fascinate feline fellatio femme fervor fetish fetishist feverish fiery filthy finger
+fingering fishnets flaming flash flashing flesh fleshy fling flirt flirtation flirting flirty
+fluster flutter fondle fondling footjob forbidden foreplay fornicate fornication frenchkiss frilly
+frisky frolic frottage fruity gagging gangbang garter garters gasping getaway giggle giggling
+gigolo girdle girly glamour glans glistening glossy glowing goddess gorgeous grabbing gratify
+greedy grind grinding groan groaning groin grope groping guilty gushing hairless halfnaked halter
+handcuffs handjob handsome hanky hardon harem harlot harness haughty heady heartbeat heartthrob
+heated heavenly heaving hedonism hedonist heels hentai hickey highheels hipbone honeymoon hooters
+hormone hormones horndog horny hotness hottie hottub hourglass humping hungry hunky husky
+hypnotic ignite illicit immoral impish improper impulse incense indecent indiscreet indulge
+indulgence infatuate infatuated inflame inflamed innuendo insatiable intense intensity intercourse
+intimacy intimate intoxicating intrigue inviting irresistible jacuzzi jerking jiggle jiggling
+jockstrap juggs juicy kamasutra keyhole kinkiness kinky kissable kisses kissing kitty knead
+kneading kneel kneeling knickers knockers labia languid lapdance lapping lascivious lashes latex
+lather lavish leather lecher lecherous leggy leotard lesbian lewdness libidinous libido licked
+licking lingerie lingering lipgloss lipstick lithe loins lollipop longing lotion lounge lovebite
+lovelorn lovely lovemaker lovemaking lover lovers lovesick loving lowcut lubed lubricant
+lubricate luscious lustful lusting lusty luxurious luxury madam magnetic maiden makeout mammary
+manhood masochist massage masseuse masturbate mating mattress mature melting member menage
+mesmerize midnight milky mingle minidress miniskirt mischief mischievous missionary mistletoe
+mistress moaned moaning modesty moist moisten moisture moonlight motel motorboat mouthful
+muscular mutual naked nakedness nasty naughty navel necking neckline nectar needy negligee
+nestle nibble nibbling nightcap nightgown nightie nightlife nightshirt nipple nipples nookie
+nudism nudist nudity nuzzle nuzzling nylon nymph nympho nymphomaniac obsession ogling oiled
+oozing opulent orgasm orgasmic orgies orifice outfit overnight oyster package paddle paddling
+pajamas panties panting pantyhose paradise partner passion passionate pasties peaches peachy
+peaking pearls peekaboo peeking peeling peeping peepshow pelvic pelvis penetrate penetration
+penis penthouse perfume perfumed perky perspire persuade petticoat petting phallic phallus
+pheromone pheromones physique pierced piercing pillow pinch pinching pinup pinups playboy
+playful playgirl playmate playroom plaything pleading pleasing pleasure plump plunging plush
+poise poking poledance polyamory porno pornographic pornography pornstar posing position possess
+potent pounce pouting pouty prancing pressing pretty primal privates probing procreate profane
+promiscuous prone provocative provoke pubic pucker pulsate pulsating pulse pulsing pumping
+punish punishment purring pushup quake quaking quench quicken quickie quiver quivering radiant
+raging rakish ramming rampant randy rapture raunchy ravenous ravish ravishing rebellious
+reckless recline reclining redhot redlight release relish rendezvous repose restrain restraint
+reveal revealing revelry rhythmic ribald ribbon rider riding rigid rimjob rimming ripen ripple
+rising risky risque roaring robust rocking rogue rollick romance romantic romping ropes rousing
+rubbinng rubdown ruffle rumpled runway rushing rustle rutting sable saddle sadism sadist
+safeword salacious sassy satiate satin satiny satisfy satisfying satyr saucy sauna savor savory
+scandal scandalous scantily scanty scent scented scissoring scoring scratching screaming screwing
+scruffy sculpted seamy secluded secret seduce seducer seduction seductive seedy seething semen
+sensual sensuality sensuous serenade serpent session sexier sexiest sexily sexiness sexpot
+sexting sextoy sexual sexuality shackle shackles shaft shagging shaking shameless shape shapely
+shaved shaven sheath sheen sheets shibari shimmy shirtless shiver shivering shocking shower
+showgirl shudder shyness sighing silhouette silks silky sinful sinner sinning sipping siren
+sixtynine sizzle sizzling skimpy skinny skinnydip skirt sleepwear sleepy slender slick sliding
+slinky slipper slippery slobber sloppy slumber slurping smacking smitten smoky smolder
+smoldering smooch smooth smother smutty sneaky snogged snogging snuggle snuggling soaked soaking
+soapy softly softness solace soothing sopping sorceress sordid soulful spank spanked spanking
+sparkle sparkling spasm sperm spicy spiked spine spirited splendor spoiled spoon spooning sporty
+sprawl spread spreading sprung spunky spurting squeeze squirm squirming squirt squirting stallion
+stamina stare staring stark steamy sticky stiff stiffen stiletto stimulate stirring stocking
+stockings stoked stomach straddle strapless strapon strapping straps streaking stretch strict
+strip stripped stripper stripping strips stroke stroked strokes stroking strut strutting stubble
+studly stunning suave subdue sublime submissive submit submitting subtle succubus succulent sucked
+sucking suckle suckling suction suede sugar sugary suggestive suite suitor sultry sundress supple
+surge surging surrender suspender suspenders swagger swallow swallowing swapping swarthy swaying
+sweat sweater sweaty sweeten sweetheart sweetie sweets swell swelling swelter sweltering swimsuit
+swing swinger swinging swirl switch swollen swoon swooning syrup syrupy taboo tactile tainted
+tango tantalize tantric taste tasty tattoo taunt taunting tease teased teaser teasing teddies
+teddy tempt tempted tempting temptress tender tenderness tension tether thicc thigh thighs thirst
+thirsty thong threesome thrill thrilling throat throb throbbing throes thrust thrusting tickle
+tickled ticklish tight tighten tights tingle tingling tipsy titillate titillating titties tongue
+tonight topless torrid torso touch touched touching touchy tousled trance treat tremble trembling
+tremor tresses tropical tryst tugging tummy turnon tussle tweak tweaking twerk twerking twilight
+twirl twist twitch twosome tying unashamed unbutton unclothed uncover uncovered underwear undies
+undress undressed undressing undulate undulating unfasten unhook uninhibited unlace unlaced
+unleash unleashed unruly untamed untie untied unveil unzip unzipped unzipping upskirt urges
+urging utopia vagina vaginal valentine vampy vanilla vanity veiled velvet velvety venus vibrant
+vibrate vibrating vibration vibrator vigor vigorous vintage vinyl virgin virginal virginity
+virile virility vivid vixen voluptuous voyeur voyeurism voyeuristic vulgar vulva waist waistline
+waking wanking wanting wanton warmth watcher watching waterbed waxed waxing waxplay weakness
+wetness wetting whiff whimper whimpering whipped whipping whips whirlpool whisper whispering
+whistle wicked wickedness wiggle wiggling wildcat wilder wildness wiles willing winked winking
+witchy wolfish womanly woody wooing worship wrapped wrestle wriggle wriggling wrists writhe
+writhing yearn yearning yielding yummy zealous zesty zipper zipping
 """.split()
 
 bot.run()

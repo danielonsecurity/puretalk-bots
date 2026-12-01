@@ -11,3 +11,4 @@ dist/
 .vscode/
 .idea/
 .DS_Store
+examples/riddle.json

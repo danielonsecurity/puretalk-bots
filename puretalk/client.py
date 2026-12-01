@@ -21,6 +21,7 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import html as _html
 import json
 import os
@@ -40,7 +41,9 @@ Handler = Callable[..., Optional[Awaitable[None]]]
 
 
 class PureTalkError(Exception):
-    pass
+    def __init__(self, message: str = "failed", code: str = ""):
+        super().__init__(message)
+        self.code = code  # the server's error code, e.g. "coins" or "unknown_message"
 
 
 @dataclass
@@ -219,6 +222,7 @@ class Client:
         self._waiters: list = []
         self._pending: dict = {}  # ref -> future (answers to wallet / charge / pay)
         self._payments: dict = {}  # charge request id -> future ("payment" events)
+        self._tasks: set = set()  # running handlers (kept here so they aren't garbage-collected)
 
     # -- registering handlers (usable as decorators) ---------------------------------
 
@@ -325,6 +329,7 @@ class Client:
                         await self._emit("connect")
                         async for raw in ws:
                             await self._handle(json.loads(raw))
+                            await asyncio.sleep(0)  # let handlers just started get going (e.g. a wait_for) before the next message
                     finally:
                         pinger.cancel()
             except asyncio.CancelledError:
@@ -356,13 +361,29 @@ class Client:
         await self._ws.send(json.dumps(frame))
 
     async def _emit(self, kind: str, *args) -> None:
+        # Handlers run as their own tasks, never inside the loop that reads from the
+        # server: a handler that waits for an answer (balance, pay, charge, wait_for)
+        # would otherwise block that loop, so the answer never arrived (TimeoutError).
+        # Tasks start in the order they're created, so messages still come in order.
         for fn in list(self._handlers[kind]):
             try:
                 r = fn(*args)
-                if asyncio.iscoroutine(r):
-                    await r
             except Exception as e:  # a handler's bug must not kill the connection
                 print(f"[puretalk] {kind} handler failed: {e!r}")
+                continue
+            if inspect.isawaitable(r):
+                task = asyncio.ensure_future(self._guard(kind, r))
+                self._tasks.add(task)
+                task.add_done_callback(self._tasks.discard)
+
+    @staticmethod
+    async def _guard(kind: str, awaitable) -> None:
+        try:
+            await awaitable
+        except asyncio.CancelledError:
+            raise
+        except Exception as e:
+            print(f"[puretalk] {kind} handler failed: {e!r}")
 
     async def _handle(self, ev: dict) -> None:
         if self.debug:
@@ -456,8 +477,20 @@ class Client:
         finally:
             self._pending.pop(ref, None)
         if ev.get("type") == "error":
-            raise PureTalkError(ev.get("message") or ev.get("error") or "failed")
+            raise PureTalkError(ev.get("message") or ev.get("error") or "failed", ev.get("error") or "")
         return ev
+
+    async def _coin_request(self, frame: dict) -> dict:
+        # The server notes who wrote a room message just after handing it to us, so a
+        # pay or charge sent right away can find it not noted yet: try again shortly.
+        for wait in (0.5, 1.5):
+            try:
+                return await self._request(dict(frame))
+            except PureTalkError as e:
+                if e.code != "unknown_message":
+                    raise
+            await asyncio.sleep(wait)
+        return await self._request(dict(frame))
 
     async def balance(self) -> int:
         """Coins in your bot's wallet."""
@@ -466,7 +499,7 @@ class Client:
     async def charge(self, message_id: int, amount: int, reason: str = "", timeout: float = 300) -> bool:
         """Ask the author of message_id (a message you received) for coins (1 to 1000).
         True once they tapped Pay; False if they said no or didn't answer in time."""
-        ev = await self._request({"type": "charge", "message_id": message_id, "amount": amount, "reason": reason})
+        ev = await self._coin_request({"type": "charge", "message_id": message_id, "amount": amount, "reason": reason})
         fut = asyncio.get_running_loop().create_future()
         self._payments[ev.get("requestId")] = fut
         try:
@@ -479,7 +512,7 @@ class Client:
 
     async def pay(self, message_id: int, amount: int, reason: str = "") -> int:
         """Pay the author of message_id from your wallet (1 to 1000). Returns what's left."""
-        ev = await self._request({"type": "pay", "message_id": message_id, "amount": amount, "reason": reason})
+        ev = await self._coin_request({"type": "pay", "message_id": message_id, "amount": amount, "reason": reason})
         return int(ev.get("coins") or 0)
 
     async def send_media(self, kind: str, url: str, caption: str = "", room: Optional[str] = None) -> None:
