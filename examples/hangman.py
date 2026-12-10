@@ -6,10 +6,6 @@
 
 Wordly marks each guess: 🟩 right letter, right place; 🟨 in the word, but
 elsewhere; ⬛ not in the word. Everyone in the room plays the same game.
-
-Words come from about 1,000 common English words (5-10 letters), listed at the
-bottom (Wordly uses the 5-letter ones). In 18+ rooms (like the NSFW Den) some
-rounds use a dirty word instead.
 """
 
 import random
@@ -18,44 +14,74 @@ from collections import Counter
 
 from puretalk import Bot
 
-bot = Bot(
-    "HangmanBot", room=sys.argv[1] if len(sys.argv) > 1 else "global_sfw_lounge"
-)  # e.g. python hangman.py global_nsfw_den
-game = {}  # word, guessed, lives (empty when no game)
+# Default to BOTH rooms, or pass any room(s) via command line:
+# e.g. python hangman.py
+# e.g. python hangman.py global_sfw_lounge global_nsfw_den
+default_rooms = ["global_sfw_lounge", "global_nsfw_den"]
+active_rooms = sys.argv[1:] if len(sys.argv) > 1 else default_rooms
+
+bot = Bot("HangmanBot", rooms=active_rooms)
+
+# Per-room game state: { room_id: { "word": ..., "guessed": set(), "lives": 6 } }
+games = {}
+
+# Per-room wordly state: { room_id: { "word": ..., "rows": [], "out": set() } }
+wordlies = {}
+
+TRIES = 6
+NSFW_SHARE = 0.5  # frequency of dirty words in 18+ rooms
 
 
-def board():
+# ---------------------------------------------------------------- Hangman Helpers
+
+
+def board(game):
     shown = " ".join(c if c in game["guessed"] else "_" for c in game["word"])
     wrong = sorted(game["guessed"] - set(game["word"])) or ["-"]
     return f"{shown}   ❤️ {game['lives']}   wrong: {' '.join(wrong)}"
 
 
-async def finish(text):
-    await bot.say(f"{text} The word was {game['word']}.")
-    game.clear()
+async def finish(room, text):
+    game = games.pop(room, None)
+    if game:
+        await bot.say(room, f"{text} The word was {game['word']}.")
+
+
+# ---------------------------------------------------------------- Hangman Commands
 
 
 @bot.command("hangman")
 async def start(msg, args):
-    if game:
-        return await msg.reply(f"A game is running: {board()}")
-    dirty = bot.room_is_nsfw and random.random() < NSFW_SHARE
-    game.update(
-        word=random.choice(NSFW_WORDS if dirty else WORDS), guessed=set(), lives=6
-    )
-    await bot.say(
-        f"🎮 Hangman{' 🔞' if dirty else ''}! Guess with !guess <letter>\n{board()}"
+    room = msg.room
+    if room in games:
+        return await msg.reply(f"A game is running: {board(games[room])}")
+
+    # msg.room_is_nsfw checks if THIS specific room is 18+
+    dirty = msg.room_is_nsfw and random.random() < NSFW_SHARE
+    word_list = NSFW_WORDS if dirty else WORDS
+
+    games[room] = {
+        "word": random.choice(word_list),
+        "guessed": set(),
+        "lives": 6,
+    }
+    await msg.say(
+        f"🎮 Hangman{' 🔞' if dirty else ''}! Guess with !guess <letter>\n{board(games[room])}"
     )
 
 
 @bot.command("guess")
 async def guess(msg, args):
+    room = msg.room
+    game = games.get(room)
     g = args.lower().strip()
+
     if not game or not g.isalpha():
         return
+
     if len(g) > 1:  # a whole word
         if g == game["word"]:
-            return await finish(f"🎉 {msg.sender} got it!")
+            return await finish(room, f"🎉 {msg.sender} got it!")
         game["lives"] -= 1
     elif g in game["guessed"]:
         return await msg.reply("Already guessed.")
@@ -63,17 +89,16 @@ async def guess(msg, args):
         game["guessed"].add(g)
         if g not in game["word"]:
             game["lives"] -= 1
+
     if game["lives"] <= 0:
-        return await finish("💀 Out of lives.")
+        return await finish(room, "💀 Out of lives.")
     if set(game["word"]) <= game["guessed"]:
-        return await finish(f"🎉 Solved by {msg.sender}!")
-    await bot.say(board())
+        return await finish(room, f"🎉 Solved by {msg.sender}!")
+
+    await msg.say(board(game))
 
 
-# ---------------------------------------------------------------- Wordly
-
-wordly = {}  # word, rows (one line per guess), out (letters not in the word)
-TRIES = 6
+# ---------------------------------------------------------------- Wordly Helpers
 
 
 def marks(guess, word):
@@ -89,30 +114,45 @@ def marks(guess, word):
     return "".join(result)
 
 
-def wordly_board(final=False):
-    rows = "\n".join(wordly["rows"]) or "(no guesses yet)"
+def wordly_board(game, final=False):
+    rows = "\n".join(game["rows"]) or "(no guesses yet)"
     if final:
         return rows
-    out = " ".join(sorted(wordly["out"])) or "-"
-    tries = TRIES - len(wordly["rows"])
+    out = " ".join(sorted(game["out"])) or "-"
+    tries = TRIES - len(game["rows"])
     return f"{rows}\n{tries} {'try' if tries == 1 else 'tries'} left   not in it: {out}"
 
 
-async def wordly_finish(text):
-    await bot.say(
-        f"{text}\n{wordly_board(final=True)}\nThe word was {wordly['word'].upper()}."
-    )
-    wordly.clear()
+async def wordly_finish(room, text):
+    game = wordlies.pop(room, None)
+    if game:
+        await bot.say(
+            room,
+            f"{text}\n{wordly_board(game, final=True)}\nThe word was {game['word'].upper()}.",
+        )
+
+
+# ---------------------------------------------------------------- Wordly Commands
 
 
 @bot.command("wordly")
 async def wordly_start(msg, args):
-    if wordly:
-        return await msg.reply(f"A Wordly game is running:\n{wordly_board()}")
-    dirty = bot.room_is_nsfw and random.random() < NSFW_SHARE
-    words = [w for w in (NSFW_WORDS if dirty else WORDS) if len(w) == 5]
-    wordly.update(word=random.choice(words), rows=[], out=set())
-    await bot.say(
+    room = msg.room
+    if room in wordlies:
+        return await msg.reply(
+            f"A Wordly game is running:\n{wordly_board(wordlies[room])}"
+        )
+
+    dirty = msg.room_is_nsfw and random.random() < NSFW_SHARE
+    source_words = NSFW_WORDS if dirty else WORDS
+    words = [w for w in source_words if len(w) == 5]
+
+    wordlies[room] = {
+        "word": random.choice(words),
+        "rows": [],
+        "out": set(),
+    }
+    await msg.say(
         f"🟩 Wordly{' 🔞' if dirty else ''}! Find the 5-letter word in {TRIES} tries."
         f" Guess with !w <word>\n🟩 right place  🟨 wrong place  ⬛ not in it"
     )
@@ -120,28 +160,40 @@ async def wordly_start(msg, args):
 
 @bot.command("w")
 async def wordly_guess(msg, args):
+    room = msg.room
+    game = wordlies.get(room)
     g = args.lower().strip()
-    if not wordly:
+
+    if not game:
         return
     if len(g) != 5 or not g.isalpha():
         return await msg.reply("Guess a 5-letter word, like !w crane")
-    word = wordly["word"]
-    wordly["rows"].append(f"{marks(g, word)}  {' '.join(g.upper())}  ({msg.sender})")
-    wordly["out"] |= {c.upper() for c in g if c not in word}
+
+    word = game["word"]
+    game["rows"].append(f"{marks(g, word)}  {' '.join(g.upper())}  ({msg.sender})")
+    game["out"] |= {c.upper() for c in g if c not in word}
+
     if g == word:
-        n = len(wordly["rows"])
-        return await wordly_finish(f"🎉 {msg.sender} got it in {n}/{TRIES}!")
-    if len(wordly["rows"]) >= TRIES:
-        return await wordly_finish("💀 Out of tries.")
-    await bot.say(wordly_board())
+        n = len(game["rows"])
+        return await wordly_finish(room, f"🎉 {msg.sender} got it in {n}/{TRIES}!")
+    if len(game["rows"]) >= TRIES:
+        return await wordly_finish(room, "💀 Out of tries.")
+
+    await msg.say(wordly_board(game))
 
 
 @bot.command("stop")
 async def stop(msg, args):
-    if game:
-        await finish("Hangman stopped.")
-    if wordly:
-        await wordly_finish("Wordly stopped.")
+    room = msg.room
+    stopped = False
+    if room in games:
+        await finish(room, "Hangman stopped.")
+        stopped = True
+    if room in wordlies:
+        await wordly_finish(room, "Wordly stopped.")
+        stopped = True
+    if not stopped:
+        await msg.reply("No game is currently running in this room.")
 
 
 # About 1,000 common English words of 5-10 letters.
