@@ -573,16 +573,37 @@ class Client:
             if not p.is_file():
                 raise PureTalkError(f"Local file not found: {media}")
             filename = filename or p.name
-            if not content_type:
-                content_type, _ = mimetypes.guess_type(str(p))
             data = p.read_bytes()
         elif isinstance(media, bytes):
             data = media
-            filename = filename or "image.png"
         else:
             raise PureTalkError(f"Unsupported media type: {type(media)}")
 
-        content_type = content_type or "image/png"
+        # Resolve content_type from filename (works for both Path and bytes)
+        if not content_type and filename:
+            content_type, _ = mimetypes.guess_type(filename)
+
+        # Fallback: sniff magic bytes so raw GIF/PNG/JPG/MP4 bytes work even without filename=
+        if not content_type:
+            if data[:6] in (b"GIF87a", b"GIF89a"):
+                content_type = "image/gif"
+                filename = filename or "image.gif"
+            elif data[:8] == b"\x89PNG\r\n\x1a\n":
+                content_type = "image/png"
+                filename = filename or "image.png"
+            elif data[:3] == b"\xff\xd8\xff":
+                content_type = "image/jpeg"
+                filename = filename or "image.jpg"
+            elif data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+                content_type = "image/webp"
+                filename = filename or "image.webp"
+            elif data[4:8] == b"ftyp":
+                content_type = "video/mp4"
+                filename = filename or "video.mp4"
+            else:
+                content_type = "image/png"
+
+        filename = filename or "upload.bin"
         return await asyncio.to_thread(
             _upload_file_sync, self.url, self.token, data, filename, content_type
         )

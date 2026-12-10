@@ -1,62 +1,317 @@
-"""Word games: Hangman and Wordly. In the room:
+"""Word games: Visual Hangman and Wordly. In the room:
 
   !hangman   start Hangman, then !guess e (or a whole word)
   !wordly    start Wordly: find the 5-letter word in 6 tries, then !w crane
   !stop      stop the games
 
-Wordly marks each guess: 🟩 right letter, right place; 🟨 in the word, but
-elsewhere; ⬛ not in the word. Everyone in the room plays the same game.
+Renders PNG boards using Pillow and uploads them straight to the room.
 """
 
+import io
+import os
 import random
 import sys
 from collections import Counter
 
+from PIL import Image, ImageDraw, ImageFont
 from puretalk import Bot
 
-# Default to BOTH rooms, or pass any room(s) via command line:
-# e.g. python hangman.py
-# e.g. python hangman.py global_sfw_lounge global_nsfw_den
 default_rooms = ["global_sfw_lounge", "global_nsfw_den"]
 active_rooms = sys.argv[1:] if len(sys.argv) > 1 else default_rooms
 
 bot = Bot("HangmanBot", rooms=active_rooms)
 
-# Per-room game state: { room_id: { "word": ..., "guessed": set(), "lives": 6 } }
-games = {}
-
-# Per-room wordly state: { room_id: { "word": ..., "rows": [], "out": set() } }
-wordlies = {}
-
+games = {}  # room_id -> {word, guessed, lives, dirty}
+wordlies = {}  # room_id -> {word, rows, out, dirty}
 TRIES = 6
-NSFW_SHARE = 0.5  # frequency of dirty words in 18+ rooms
 
 
-# ---------------------------------------------------------------- Hangman Helpers
+# ---------------------------------------------------------------- Font Helper
 
 
-def board(game):
-    shown = " ".join(c if c in game["guessed"] else "_" for c in game["word"])
-    wrong = sorted(game["guessed"] - set(game["word"])) or ["-"]
-    return f"{shown}   ❤️ {game['lives']}   wrong: {' '.join(wrong)}"
+def load_font(size: int, bold: bool = False):
+    candidates = [
+        (
+            "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+            if bold
+            else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
+        ),
+        (
+            "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf"
+            if bold
+            else "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf"
+        ),
+        "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf",
+        "/System/Library/Fonts/Helvetica.ttc",
+    ]
+    for path in candidates:
+        if os.path.exists(path):
+            try:
+                return ImageFont.truetype(path, size)
+            except Exception:
+                pass
+    try:
+        return ImageFont.load_default(size=size)
+    except TypeError:
+        return ImageFont.load_default()
 
 
-async def finish(room, text):
-    game = games.pop(room, None)
-    if game:
-        await bot.say(room, f"{text} The word was {game['word']}.")
+# ---------------------------------------------------------------- Hangman Renderer
+
+
+def render_hangman(game, status: str = "playing") -> bytes:
+    """Renders Hangman board as PNG bytes."""
+    W, H = 640, 340
+    img = Image.new("RGB", (W, H), "#18181b")
+    draw = ImageDraw.Draw(img)
+
+    # Outer card border
+    draw.rounded_rectangle(
+        [10, 10, W - 10, H - 10], radius=18, fill="#202024", outline="#3f3f46", width=2
+    )
+
+    # --- Left side: Gallows & Stick Figure ---
+    gx, gy = 55, 285
+    gallows_color = "#a1a1aa"
+    # Base, pole, top arm, brace, rope
+    draw.line([(gx - 20, gy), (gx + 130, gy)], fill=gallows_color, width=5)
+    draw.line([(gx + 20, gy), (gx + 20, 55)], fill=gallows_color, width=5)
+    draw.line([(gx + 20, 55), (gx + 125, 55)], fill=gallows_color, width=5)
+    draw.line([(gx + 20, 90), (gx + 55, 55)], fill=gallows_color, width=4)
+    draw.line([(gx + 125, 55), (gx + 125, 92)], fill="#d4d4d8", width=3)
+
+    errors = 6 - game["lives"]
+    fig_color = (
+        "#ef4444" if status == "lost" else ("#22c55e" if status == "won" else "#f4f4f5")
+    )
+    cx = gx + 125
+
+    if errors >= 1:  # Head
+        draw.ellipse([cx - 22, 92, cx + 22, 136], outline=fig_color, width=4)
+        if status == "lost":  # X eyes
+            draw.line([(cx - 10, 106), (cx - 4, 112)], fill="#ef4444", width=2)
+            draw.line([(cx - 4, 106), (cx - 10, 112)], fill="#ef4444", width=2)
+            draw.line([(cx + 4, 106), (cx + 10, 112)], fill="#ef4444", width=2)
+            draw.line([(cx + 10, 106), (cx + 4, 112)], fill="#ef4444", width=2)
+    if errors >= 2:  # Body
+        draw.line([(cx, 136), (cx, 205)], fill=fig_color, width=4)
+    if errors >= 3:  # Left arm
+        draw.line([(cx, 152), (cx - 28, 180)], fill=fig_color, width=4)
+    if errors >= 4:  # Right arm
+        draw.line([(cx, 152), (cx + 28, 180)], fill=fig_color, width=4)
+    if errors >= 5:  # Left leg
+        draw.line([(cx, 205), (cx - 24, 248)], fill=fig_color, width=4)
+    if errors >= 6:  # Right leg
+        draw.line([(cx, 205), (cx + 24, 248)], fill=fig_color, width=4)
+
+    # --- Right side: Info & Word Slots ---
+    rx = 250
+    f_title = load_font(22, bold=True)
+    f_word = load_font(30, bold=True)
+    f_small = load_font(17)
+
+    title = "HANGMAN"
+    if game.get("dirty"):
+        title += " (18+)"
+    title_color = (
+        "#22c55e" if status == "won" else ("#ef4444" if status == "lost" else "#e4e4e7")
+    )
+    draw.text((rx, 36), title, font=f_title, fill=title_color)
+
+    # Lives bar
+    lives_text = f"Lives: {game['lives']}/6"
+    draw.text(
+        (rx, 70),
+        lives_text,
+        font=f_small,
+        fill="#fb7185" if game["lives"] <= 2 else "#a1a1aa",
+    )
+
+    # Word slots
+    word = game["word"]
+    reveal_all = status in ("won", "lost")
+    slot_w = min(34, max(22, (W - rx - 35) // max(len(word), 1) - 6))
+    start_x = rx
+    slot_y = 145
+
+    for i, ch in enumerate(word):
+        x0 = start_x + i * (slot_w + 6)
+        show_char = ch.upper() if (reveal_all or ch in game["guessed"]) else ""
+        missed = reveal_all and ch not in game["guessed"]
+        box_fill = "#27272a"
+        text_fill = (
+            "#ef4444" if missed else ("#22c55e" if status == "won" else "#fafafa")
+        )
+
+        draw.rounded_rectangle(
+            [x0, slot_y, x0 + slot_w, slot_y + 46],
+            radius=6,
+            fill=box_fill,
+            outline="#52525b",
+            width=1,
+        )
+        if show_char:
+            bbox = draw.textbbox((0, 0), show_char, font=f_word)
+            tw, th = bbox[2] - bbox[0], bbox[3] - bbox[1]
+            draw.text(
+                (x0 + (slot_w - tw) / 2, slot_y + (46 - th) / 2 - 4),
+                show_char,
+                font=f_word,
+                fill=text_fill,
+            )
+
+    # Wrong letters
+    wrong = sorted(c.upper() for c in (game["guessed"] - set(word)))
+    wrong_str = "Wrong: " + (", ".join(wrong) if wrong else "none")
+    draw.text(
+        (rx, 225), wrong_str, font=f_small, fill="#f87171" if wrong else "#71717a"
+    )
+
+    # Footer hint
+    hint = (
+        "Guess with !guess <letter> or !guess <word>"
+        if status == "playing"
+        else ("Solved!" if status == "won" else f"The word was {word.upper()}")
+    )
+    draw.text((rx, 275), hint, font=f_small, fill="#a1a1aa")
+
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    return buf.getvalue()
+
+
+# ---------------------------------------------------------------- Wordly Renderer
+
+
+def wordly_colors(guess: str, word: str):
+    """Returns list of ('G'|'Y'|'B') for each letter."""
+    res = ["B"] * len(word)
+    left = Counter(w for g, w in zip(guess, word) if g != w)
+    for i, (g, w) in enumerate(zip(guess, word)):
+        if g == w:
+            res[i] = "G"
+        elif left[g]:
+            res[i] = "Y"
+            left[g] -= 1
+    return res
+
+
+def render_wordly(game, status: str = "playing") -> bytes:
+    """Renders Wordly 6x5 grid as PNG bytes."""
+    TILE = 56
+    GAP = 8
+    GRID_W = 5 * TILE + 4 * GAP
+    PAD_X = 36
+    W = GRID_W + PAD_X * 2 + 120  # extra right space for player names
+    H = 515
+
+    img = Image.new("RGB", (W, H), "#121213")
+    draw = ImageDraw.Draw(img)
+
+    f_title = load_font(22, bold=True)
+    f_tile = load_font(28, bold=True)
+    f_small = load_font(15)
+
+    title = "WORDLY" + (" (18+)" if game.get("dirty") else "")
+    draw.text((PAD_X, 18), title, font=f_title, fill="#f4f4f5")
+
+    COLOR_MAP = {
+        "G": "#538d4e",  # Wordle Green
+        "Y": "#b59f3b",  # Wordle Yellow
+        "B": "#3a3a3c",  # Wordle Gray
+    }
+
+    start_y = 58
+    for row_idx in range(TRIES):
+        y0 = start_y + row_idx * (TILE + GAP)
+        if row_idx < len(game["rows"]):
+            guess_word, sender = game["rows"][row_idx]
+            statuses = wordly_colors(guess_word, game["word"])
+            for col_idx in range(5):
+                x0 = PAD_X + col_idx * (TILE + GAP)
+                fill_c = COLOR_MAP[statuses[col_idx]]
+                draw.rounded_rectangle(
+                    [x0, y0, x0 + TILE, y0 + TILE], radius=4, fill=fill_c
+                )
+                ch = guess_word[col_idx].upper()
+                bbox = draw.textbbox((0, 0), ch, font=f_tile)
+                tw, th = bbox[2] - bbox[0], bbox[3] - bbox[1]
+                draw.text(
+                    (x0 + (TILE - tw) / 2, y0 + (TILE - th) / 2 - 3),
+                    ch,
+                    font=f_tile,
+                    fill="#ffffff",
+                )
+
+            # Player tag on the right of the row
+            tag_x = PAD_X + GRID_W + 12
+            draw.text((tag_x, y0 + 18), sender[:14], font=f_small, fill="#a1a1aa")
+        else:
+            for col_idx in range(5):
+                x0 = PAD_X + col_idx * (TILE + GAP)
+                draw.rounded_rectangle(
+                    [x0, y0, x0 + TILE, y0 + TILE],
+                    radius=4,
+                    fill="#121213",
+                    outline="#3a3a3c",
+                    width=2,
+                )
+
+    # Bottom summary
+    out_letters = " ".join(sorted(game["out"])) or "-"
+    footer_y = start_y + TRIES * (TILE + GAP) + 12
+    draw.text(
+        (PAD_X, footer_y), f"Not in word: {out_letters}", font=f_small, fill="#a1a1aa"
+    )
+
+    if status == "playing":
+        tries_left = TRIES - len(game["rows"])
+        draw.text(
+            (PAD_X, footer_y + 24),
+            f"!w <5-letter word>   ({tries_left} tries left)",
+            font=f_small,
+            fill="#71717a",
+        )
+    elif status == "won":
+        draw.text(
+            (PAD_X, footer_y + 24),
+            f"Solved! Word: {game['word'].upper()}",
+            font=f_small,
+            fill="#538d4e",
+        )
+    else:
+        draw.text(
+            (PAD_X, footer_y + 24),
+            f"Game Over! Word was {game['word'].upper()}",
+            font=f_small,
+            fill="#ef4444",
+        )
+
+    buf = io.BytesIO()
+    img.save(buf, format="PNG")
+    return buf.getvalue()
 
 
 # ---------------------------------------------------------------- Hangman Commands
+
+
+async def finish_hangman(msg, text: str, status: str):
+    game = games.pop(msg.room, None)
+    if game:
+        img_bytes = render_hangman(game, status=status)
+        await msg.send_media(
+            img_bytes, caption=f"{text} The word was {game['word'].upper()}."
+        )
 
 
 @bot.command("hangman")
 async def start(msg, args):
     room = msg.room
     if room in games:
-        return await msg.reply(f"A game is running: {board(games[room])}")
+        return await msg.send_media(
+            render_hangman(games[room]), caption="A Hangman game is already running!"
+        )
 
-    # msg.room_is_nsfw checks if THIS specific room is 18+
     dirty = msg.room_is_nsfw and random.random() < NSFW_SHARE
     word_list = NSFW_WORDS if dirty else WORDS
 
@@ -64,9 +319,11 @@ async def start(msg, args):
         "word": random.choice(word_list),
         "guessed": set(),
         "lives": 6,
+        "dirty": dirty,
     }
-    await msg.say(
-        f"🎮 Hangman{' 🔞' if dirty else ''}! Guess with !guess <letter>\n{board(games[room])}"
+    await msg.send_media(
+        render_hangman(games[room]),
+        caption=f"🎮 Hangman{' 🔞' if dirty else ''}! Guess with !guess <letter>",
     )
 
 
@@ -79,9 +336,9 @@ async def guess(msg, args):
     if not game or not g.isalpha():
         return
 
-    if len(g) > 1:  # a whole word
+    if len(g) > 1:  # whole word guess
         if g == game["word"]:
-            return await finish(room, f"🎉 {msg.sender} got it!")
+            return await finish_hangman(msg, f"🎉 {msg.sender} got it!", status="won")
         game["lives"] -= 1
     elif g in game["guessed"]:
         return await msg.reply("Already guessed.")
@@ -91,56 +348,31 @@ async def guess(msg, args):
             game["lives"] -= 1
 
     if game["lives"] <= 0:
-        return await finish(room, "💀 Out of lives.")
+        return await finish_hangman(msg, "💀 Out of lives.", status="lost")
     if set(game["word"]) <= game["guessed"]:
-        return await finish(room, f"🎉 Solved by {msg.sender}!")
+        return await finish_hangman(msg, f"🎉 Solved by {msg.sender}!", status="won")
 
-    await msg.say(board(game))
-
-
-# ---------------------------------------------------------------- Wordly Helpers
-
-
-def marks(guess, word):
-    """🟩🟨⬛ for each letter. A letter is only 🟨 as many times as the word still has it."""
-    result = ["⬛"] * len(word)
-    left = Counter(w for g, w in zip(guess, word) if g != w)
-    for i, (g, w) in enumerate(zip(guess, word)):
-        if g == w:
-            result[i] = "🟩"
-        elif left[g]:
-            result[i] = "🟨"
-            left[g] -= 1
-    return "".join(result)
-
-
-def wordly_board(game, final=False):
-    rows = "\n".join(game["rows"]) or "(no guesses yet)"
-    if final:
-        return rows
-    out = " ".join(sorted(game["out"])) or "-"
-    tries = TRIES - len(game["rows"])
-    return f"{rows}\n{tries} {'try' if tries == 1 else 'tries'} left   not in it: {out}"
-
-
-async def wordly_finish(room, text):
-    game = wordlies.pop(room, None)
-    if game:
-        await bot.say(
-            room,
-            f"{text}\n{wordly_board(game, final=True)}\nThe word was {game['word'].upper()}.",
-        )
+    await msg.send_media(render_hangman(game))
 
 
 # ---------------------------------------------------------------- Wordly Commands
+
+
+async def finish_wordly(msg, text: str, status: str):
+    game = wordlies.pop(msg.room, None)
+    if game:
+        img_bytes = render_wordly(game, status=status)
+        await msg.send_media(
+            img_bytes, caption=f"{text} The word was {game['word'].upper()}."
+        )
 
 
 @bot.command("wordly")
 async def wordly_start(msg, args):
     room = msg.room
     if room in wordlies:
-        return await msg.reply(
-            f"A Wordly game is running:\n{wordly_board(wordlies[room])}"
+        return await msg.send_media(
+            render_wordly(wordlies[room]), caption="A Wordly game is already running!"
         )
 
     dirty = msg.room_is_nsfw and random.random() < NSFW_SHARE
@@ -149,12 +381,13 @@ async def wordly_start(msg, args):
 
     wordlies[room] = {
         "word": random.choice(words),
-        "rows": [],
+        "rows": [],  # list of (guess_word, sender_name)
         "out": set(),
+        "dirty": dirty,
     }
-    await msg.say(
-        f"🟩 Wordly{' 🔞' if dirty else ''}! Find the 5-letter word in {TRIES} tries."
-        f" Guess with !w <word>\n🟩 right place  🟨 wrong place  ⬛ not in it"
+    await msg.send_media(
+        render_wordly(wordlies[room]),
+        caption=f"🟩 Wordly{' 🔞' if dirty else ''}! Find the 5-letter word in {TRIES} tries with !w <word>",
     )
 
 
@@ -170,27 +403,28 @@ async def wordly_guess(msg, args):
         return await msg.reply("Guess a 5-letter word, like !w crane")
 
     word = game["word"]
-    game["rows"].append(f"{marks(g, word)}  {' '.join(g.upper())}  ({msg.sender})")
+    game["rows"].append((g, msg.sender))
     game["out"] |= {c.upper() for c in g if c not in word}
 
     if g == word:
         n = len(game["rows"])
-        return await wordly_finish(room, f"🎉 {msg.sender} got it in {n}/{TRIES}!")
+        return await finish_wordly(
+            msg, f"🎉 {msg.sender} got it in {n}/{TRIES}!", status="won"
+        )
     if len(game["rows"]) >= TRIES:
-        return await wordly_finish(room, "💀 Out of tries.")
+        return await finish_wordly(msg, "💀 Out of tries.", status="lost")
 
-    await msg.say(wordly_board(game))
+    await msg.send_media(render_wordly(game))
 
 
 @bot.command("stop")
 async def stop(msg, args):
-    room = msg.room
     stopped = False
-    if room in games:
-        await finish(room, "Hangman stopped.")
+    if msg.room in games:
+        await finish_hangman(msg, "Hangman stopped.", status="lost")
         stopped = True
-    if room in wordlies:
-        await wordly_finish(room, "Wordly stopped.")
+    if msg.room in wordlies:
+        await finish_wordly(msg, "Wordly stopped.", status="lost")
         stopped = True
     if not stopped:
         await msg.reply("No game is currently running in this room.")
