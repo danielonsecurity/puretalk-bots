@@ -128,21 +128,67 @@ def _allowed(gif: dict) -> bool:
     return not any(b in words for b in BLOCKED)
 
 
+def _redgifs_api(path: str, **params):
+    url = f"https://api.redgifs.com/v2/{path}?{urllib.parse.urlencode(params)}"
+    try:
+        return fetch_json(url, {"Authorization": f"Bearer {_redgifs_token()}"})
+    except urllib.error.HTTPError as e:
+        if e.code != 401:
+            raise
+        return fetch_json(url, {"Authorization": f"Bearer {_redgifs_token(fresh=True)}"})
+
+
+def _alike(a: str, b: str) -> bool:
+    """Forms of one word: "spanking" and "spanked", "dance" and "dancing"."""
+    n = max(4, len(a) - 3)
+    return a == b or (min(len(a), len(b)) >= 4 and a[:n] == b[:n])
+
+
+def _redgifs_tags(query: str) -> tuple:
+    """The tags to search: RedGIFs' own spelling ("lap dance" is "Lapdance" there) and
+    related ones, then, for when those don't give much, the words as typed, joined, and
+    one by one, longest first."""
+    words = re.findall(r"\w+", query.lower())
+    if not words:
+        return [], []
+    try:
+        names = [s["text"] for s in _redgifs_api("search/suggest", query=" ".join(words)) if s.get("type") == "tag"]
+    except urllib.error.HTTPError as e:
+        if e.code == 429:
+            raise
+        names = []  # it only helps: search without it
+
+    def spelled(text: str) -> str:
+        plain = re.sub(r"\W", "", text)
+        return next((n for n in names if re.sub(r"\W", "", n.lower()) == plain), text.title())
+
+    first = spelled(" ".join(words))
+    related = [
+        n for n in names
+        if n != first and "/" not in n and not any(b in n.lower() for b in BLOCKED)
+        and any(len(w) > 2 and _alike(w, x) for x in re.findall(r"\w+", n.lower()) for w in words)
+    ]
+    main = [first, *related[:2]]
+    more = []
+    if len(words) > 1:
+        more = [" ".join(words).title(), "".join(words).title()]
+        more += [spelled(w) for w in sorted(words, key=len, reverse=True) if len(w) > 2]
+    return main, [t for t in dict.fromkeys(more) if t not in main][: 5 - len(main)]
+
+
 def redgifs(query: str, nsfw: bool) -> Optional[str]:
     """A random allowed RedGIFs clip for `query` (18+ rooms only), or None."""
     if not nsfw or any(b in query.lower() for b in BLOCKED):
         return None
-    # Searching by tag ("Big Ass", "Spanking") matches far better than free text.
-    # verified=y: only creators RedGIFs has verified.
-    params = urllib.parse.urlencode({"tags": query.title(), "count": 80, "order": "top28", "verified": "y"})
-    url = f"https://api.redgifs.com/v2/gifs/search?{params}"
-    try:
-        data = fetch_json(url, {"Authorization": f"Bearer {_redgifs_token()}"})
-    except urllib.error.HTTPError as e:
-        if e.code != 401:
-            raise
-        data = fetch_json(url, {"Authorization": f"Bearer {_redgifs_token(fresh=True)}"})
-    gifs = [g for g in data.get("gifs", []) if _allowed(g)]
+    gifs = []
+    main, more = _redgifs_tags(query)
+    for tag in main + more:
+        if tag not in main and len(gifs) >= 30:
+            break
+        # verified=y: only creators RedGIFs has verified. trending: from all years
+        # (top7 and top28 only hold clips made in the last days).
+        data = _redgifs_api("gifs/search", tags=tag, count=80, order="trending", verified="y")
+        gifs += [g for g in data.get("gifs", []) if _allowed(g)]
     if not gifs:
         return None
     sd = random.choice(gifs).get("urls", {}).get("sd") or ""
