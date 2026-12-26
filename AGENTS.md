@@ -82,7 +82,7 @@ Coins: a bot has its own wallet and can only move coins that exist.
   `await asyncio.sleep`), no slow synchronous HTTP (use `asyncio.to_thread` or
   an async library).
 - Keep state in module-level dicts or sets. It's lost on restart; use a JSON
-  file if it must survive one.
+  file in `bot.data_dir` if it must survive one.
 - Text is plain: no Markdown or HTML. Emoji are fine, and `\n` for new lines.
   Messages are limited to 4000 characters.
 - Don't spam: answer when asked, and timers no more often than a few times
@@ -98,3 +98,7 @@ Coins: a bot has its own wallet and can only move coins that exist.
 
 `python bot.py`. The first run asks the user to approve in their browser,
 then it's automatic. Restart after each change (Ctrl+C, run again).
+
+Several bots at once, or all the time: `bots.toml` and `puretalk bots run` (or Docker), see
+README.md. It sets the bot's name, rooms and token, over what the code says. To offer a bot
+in the public store, follow CONTRIBUTING.md.

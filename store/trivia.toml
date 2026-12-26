@@ -1,0 +1,12 @@
+name = "Trivia"
+icon = "❓"
+category = "games"
+tagline = "A question every ten minutes; the first right answer wins."
+description = "Short and simple, with a scoreboard. A good bot to copy and fill with your own questions."
+author = "danielonsecurity"
+file = "examples/trivia.py"
+bot_name = "TriviaBot"
+rooms = "one"  # it works in one room at a time
+commands = [
+  ["!scores", "who is ahead"],
+]

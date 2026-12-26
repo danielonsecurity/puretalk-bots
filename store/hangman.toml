@@ -1,0 +1,16 @@
+name = "Hangman & Wordly"
+icon = "🪢"
+category = "games"
+tagline = "Hangman and a five-letter word game the whole room plays together."
+description = "Start a round and everyone guesses. The board is drawn as a picture after every guess. In 18+ rooms the words get spicier."
+author = "danielonsecurity"
+file = "examples/hangman.py"
+bot_name = "HangmanBot"
+requires = ["pillow"]
+commands = [
+  ["!hangman", "start a round"],
+  ["!guess e", "guess a letter or the whole word"],
+  ["!wordly", "find the 5-letter word in 6 tries"],
+  ["!w crane", "try a word"],
+  ["!stop", "stop the games"],
+]

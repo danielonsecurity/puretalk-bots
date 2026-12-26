@@ -1,0 +1,13 @@
+.git
+.github
+state
+bots.toml
+**/__pycache__
+*.egg-info
+tests
+.venv
+.env
+examples/saves
+examples/riddle.json
+*.gb
+*~

@@ -1,0 +1,19 @@
+name = "Riddle with a prize"
+icon = "🗝️"
+category = "games"
+tagline = "Your riddle, your hints, a coin prize for whoever solves it."
+description = "You write the riddle and put coins in the bot's wallet with /botfund. Every hint makes the prize smaller."
+author = "danielonsecurity"
+file = "examples/riddle.py"
+bot_name = "RiddleBot"
+rooms = "one"  # it works in one room at a time
+commands = [
+  ["!riddle", "the riddle and the prize"],
+  ["!hint", "the hints so far"],
+  ["!solve echo", "answer"],
+]
+
+[[settings]]
+line = '''args = ["--riddle", "What has keys but opens no doors?", "--answer", "a piano", "--hint", "You can play it"]'''
+help = "Your riddle, the answer and as many --hint as you like."
+required = true

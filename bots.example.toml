@@ -1,0 +1,33 @@
+# Copy to bots.toml. Every [bots.<name>] section is one bot; save the file and the
+# bots you changed restart. All bots: https://puretalk.chat/bot-store/
+#
+# Accounts are made for you: the first start shows a link to approve, once for all bots.
+
+# url = "https://your.server"     # another PureTalk server (this line stays at the top)
+
+[bots.hangman]
+rooms = ["global_sfw_lounge"]
+
+[bots.pool]
+rooms = ["global_sfw_lounge", "tg_n0123456789"]   # your Telegram group: /roomid there shows its id
+name = "Billy"                    # its name in the chat
+
+# [bots.gifs]
+# rooms = ["global_sfw_lounge"]
+# env.GIPHY_API_KEY = "your-key"  # settings and keys a bot needs
+# enabled = false                 # switched off, but kept here
+
+# The same bot twice:
+# [bots.pirate]
+# use = "llmbot"
+# name = "Rusty"
+# rooms = ["global_sfw_lounge"]
+# env.GROQ_API_KEY = "your-key"
+# env.SYSTEM_PROMPT = "You are Rusty, a grumpy pirate. Answer in one or two short sentences."
+
+# A bot you wrote yourself, in this folder:
+# [bots.mine]
+# file = "./mybot.py"
+# rooms = ["global_sfw_lounge"]
+# requires = ["requests"]         # packages from PyPI
+# token = "bot_..."               # only if you'd rather paste one from /newbot

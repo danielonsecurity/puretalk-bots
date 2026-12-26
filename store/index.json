@@ -1,0 +1,396 @@
+{
+ "version": 1,
+ "bots": [
+  {
+   "id": "chess",
+   "name": "Chess",
+   "icon": "♟️",
+   "category": "games",
+   "tagline": "Player against player, full rules, on a crisp board.",
+   "description": "Challenge the room, with or without a coin bet. Knows castling, en passant, draws and checkmate. There is a sandbox board to try things out.",
+   "author": "danielonsecurity",
+   "file": "examples/chess_bot.py",
+   "bot_name": "ChessBot",
+   "requires": [
+    "chess",
+    "pillow"
+   ],
+   "commands": [
+    [
+     "!chess",
+     "show the board"
+    ],
+    [
+     "!chess 25",
+     "open a match for 25 coins"
+    ],
+    [
+     "!chess join",
+     "take the challenge"
+    ],
+    [
+     "!mv e4",
+     "play a move"
+    ],
+    [
+     "!resign",
+     "give up"
+    ]
+   ]
+  },
+  {
+   "id": "echo",
+   "name": "Echo",
+   "icon": "🦜",
+   "category": "tools",
+   "tagline": "Repeats what people say: the smallest possible bot.",
+   "description": "To see whether your setup works, or as a start for your own. Best in a group of your own.",
+   "author": "danielonsecurity",
+   "file": "examples/echo.py",
+   "bot_name": "EchoBot"
+  },
+  {
+   "id": "gifs",
+   "name": "GIFs",
+   "icon": "🎞️",
+   "category": "fun",
+   "tagline": "Finds a GIF for whatever you ask, and reacts to words like \"lol\".",
+   "description": "Clean GIFs in normal rooms. In 18+ rooms also adult clips from verified creators, never anywhere else.",
+   "author": "danielonsecurity",
+   "file": "examples/gifs.py",
+   "bot_name": "GifBot",
+   "adult": true,
+   "commands": [
+    [
+     "!gif dancing penguin",
+     "find a GIF"
+    ],
+    [
+     "!red",
+     "adult clips, 18+ rooms only"
+    ]
+   ],
+   "settings": [
+    {
+     "line": "env.GIPHY_API_KEY = \"your-key\"",
+     "help": "A free key from https://developers.giphy.com (Create an API key, type API).",
+     "required": true
+    }
+   ]
+  },
+  {
+   "id": "hangman",
+   "name": "Hangman & Wordly",
+   "icon": "🪢",
+   "category": "games",
+   "tagline": "Hangman and a five-letter word game the whole room plays together.",
+   "description": "Start a round and everyone guesses. The board is drawn as a picture after every guess. In 18+ rooms the words get spicier.",
+   "author": "danielonsecurity",
+   "file": "examples/hangman.py",
+   "bot_name": "HangmanBot",
+   "requires": [
+    "pillow"
+   ],
+   "commands": [
+    [
+     "!hangman",
+     "start a round"
+    ],
+    [
+     "!guess e",
+     "guess a letter or the whole word"
+    ],
+    [
+     "!wordly",
+     "find the 5-letter word in 6 tries"
+    ],
+    [
+     "!w crane",
+     "try a word"
+    ],
+    [
+     "!stop",
+     "stop the games"
+    ]
+   ]
+  },
+  {
+   "id": "llmbot",
+   "name": "AI character",
+   "icon": "🧠",
+   "category": "ai",
+   "tagline": "A character you describe, who chats along in the room.",
+   "description": "Answers when someone says its name or replies to it. You write who it is. What people say near it is sent to Groq, the AI service that writes its answers.",
+   "author": "danielonsecurity",
+   "file": "examples/llmbot.py",
+   "bot_name": "MyGroqBot",
+   "requires": [
+    "groq"
+   ],
+   "commands": [
+    [
+     "Hey MyGroqBot!",
+     "say its name to talk to it"
+    ]
+   ],
+   "settings": [
+    {
+     "line": "env.GROQ_API_KEY = \"your-key\"",
+     "help": "A free key from https://console.groq.com",
+     "required": true
+    },
+    {
+     "line": "name = \"Rusty\"",
+     "help": "Its name."
+    },
+    {
+     "line": "env.SYSTEM_PROMPT = \"You are Rusty, a grumpy pirate. Answer in one or two short sentences.\"",
+     "help": "Who it is."
+    }
+   ]
+  },
+  {
+   "id": "maze",
+   "name": "3D maze shooter",
+   "icon": "🔫",
+   "category": "games",
+   "tagline": "A first-person maze the room walks through together.",
+   "description": "Find the way out before the Stalkers find you. Each move comes back as a short first-person animation.",
+   "author": "danielonsecurity",
+   "file": "examples/maze.py",
+   "bot_name": "Maze3DBot",
+   "requires": [
+    "numpy",
+    "pillow"
+   ],
+   "image": "maze_preview.gif",
+   "commands": [
+    [
+     "!maze",
+     "start or look around"
+    ],
+    [
+     "!go 2f r 3f",
+     "chain moves"
+    ],
+    [
+     "!l",
+     "turn left"
+    ],
+    [
+     "!r",
+     "turn right"
+    ]
+   ],
+   "settings": [
+    {
+     "line": "args = [\"--size\", \"8\"]",
+     "help": "A bigger maze (4 to 25)."
+    }
+   ]
+  },
+  {
+   "id": "place",
+   "name": "Pixel canvas",
+   "icon": "🎨",
+   "category": "fun",
+   "tagline": "One shared canvas, one pixel at a time.",
+   "description": "Everyone paints on the same picture, with a short wait between pixels.",
+   "author": "danielonsecurity",
+   "file": "examples/place.py",
+   "bot_name": "PlaceBot",
+   "requires": [
+    "pillow"
+   ],
+   "commands": [
+    [
+     "!place",
+     "show the canvas"
+    ],
+    [
+     "!paint 3 2 red",
+     "paint a pixel"
+    ],
+    [
+     "!colors",
+     "the colors"
+    ],
+    [
+     "!reset",
+     "start over"
+    ]
+   ],
+   "settings": [
+    {
+     "line": "args = [\"--size\", \"32\", \"--timeout\", \"5\"]",
+     "help": "Canvas size, and seconds between pixels."
+    }
+   ]
+  },
+  {
+   "id": "pool",
+   "name": "8-ball pool",
+   "icon": "🎱",
+   "category": "games",
+   "tagline": "Aim, shoot and watch the balls roll as an animation.",
+   "description": "An open table for everyone or a 1v1 match, with an optional coin bet. Every shot is simulated and comes back as a GIF.",
+   "author": "danielonsecurity",
+   "file": "examples/pool.py",
+   "bot_name": "PoolBot",
+   "requires": [
+    "pillow"
+   ],
+   "image": "pool_preview.gif",
+   "commands": [
+    [
+     "!pool",
+     "show the table"
+    ],
+    [
+     "!pool 1v1",
+     "start a match"
+    ],
+    [
+     "!aim 45",
+     "preview a shot"
+    ],
+    [
+     "!s 74",
+     "shoot with power 74"
+    ],
+    [
+     "!pool reset",
+     "rack new balls"
+    ]
+   ]
+  },
+  {
+   "id": "puzzles",
+   "name": "Visual puzzles",
+   "icon": "🧩",
+   "category": "games",
+   "tagline": "Ten kinds of picture puzzles, one after the other.",
+   "description": "Lasers, pipes, dials, wires, keypads, sokoban and more. Anyone in the room can move; a new puzzle comes when one is solved.",
+   "author": "danielonsecurity",
+   "file": "examples/puzzles.py",
+   "bot_name": "PuzzleBot",
+   "requires": [
+    "pillow"
+   ],
+   "commands": [
+    [
+     "!puzzle",
+     "show the puzzle"
+    ],
+    [
+     "!p B3",
+     "make a move"
+    ],
+    [
+     "!next",
+     "another puzzle"
+    ],
+    [
+     "!pick wires",
+     "pick a kind"
+    ],
+    [
+     "!phelp",
+     "all controls"
+    ]
+   ]
+  },
+  {
+   "id": "riddle",
+   "name": "Riddle with a prize",
+   "icon": "🗝️",
+   "category": "games",
+   "tagline": "Your riddle, your hints, a coin prize for whoever solves it.",
+   "description": "You write the riddle and put coins in the bot's wallet with /botfund. Every hint makes the prize smaller.",
+   "author": "danielonsecurity",
+   "file": "examples/riddle.py",
+   "bot_name": "RiddleBot",
+   "rooms": "one",
+   "commands": [
+    [
+     "!riddle",
+     "the riddle and the prize"
+    ],
+    [
+     "!hint",
+     "the hints so far"
+    ],
+    [
+     "!solve echo",
+     "answer"
+    ]
+   ],
+   "settings": [
+    {
+     "line": "args = [\"--riddle\", \"What has keys but opens no doors?\", \"--answer\", \"a piano\", \"--hint\", \"You can play it\"]",
+     "help": "Your riddle, the answer and as many --hint as you like.",
+     "required": true
+    }
+   ]
+  },
+  {
+   "id": "tetris",
+   "name": "Game Boy Tetris",
+   "icon": "🧱",
+   "category": "games",
+   "tagline": "The room plays one Game Boy, move by move.",
+   "description": "Runs the real game in an emulator and posts what happens as a GIF. Games are saved. You need your own copy of the game file.",
+   "author": "danielonsecurity",
+   "file": "examples/gameboy.py",
+   "bot_name": "TetrisBot",
+   "requires": [
+    "pyboy",
+    "numpy",
+    "pillow"
+   ],
+   "commands": [
+    [
+     "!tetris",
+     "start, or show the board"
+    ],
+    [
+     "!t 3l a drop",
+     "chain moves"
+    ],
+    [
+     "!drop",
+     "drop the piece"
+    ],
+    [
+     "!undo",
+     "take back a move"
+    ]
+   ],
+   "settings": [
+    {
+     "line": "args = [\"./Tetris.gb\"]",
+     "help": "Put your Tetris .gb file in the same folder as bots.toml.",
+     "required": true
+    }
+   ]
+  },
+  {
+   "id": "trivia",
+   "name": "Trivia",
+   "icon": "❓",
+   "category": "games",
+   "tagline": "A question every ten minutes; the first right answer wins.",
+   "description": "Short and simple, with a scoreboard. A good bot to copy and fill with your own questions.",
+   "author": "danielonsecurity",
+   "file": "examples/trivia.py",
+   "bot_name": "TriviaBot",
+   "rooms": "one",
+   "commands": [
+    [
+     "!scores",
+     "who is ahead"
+    ]
+   ]
+  }
+ ]
+}

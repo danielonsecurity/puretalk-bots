@@ -1,0 +1,20 @@
+# Store cards, tests and syntax, on every pull request. Never runs a submitted bot.
+name: Check
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: pip install .
+      - run: python store/build.py --check
+      - run: python -m compileall -q puretalk examples
+      - run: python -m unittest discover tests

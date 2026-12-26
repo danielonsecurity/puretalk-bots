@@ -1,0 +1,16 @@
+name = "Visual puzzles"
+icon = "🧩"
+category = "games"
+tagline = "Ten kinds of picture puzzles, one after the other."
+description = "Lasers, pipes, dials, wires, keypads, sokoban and more. Anyone in the room can move; a new puzzle comes when one is solved."
+author = "danielonsecurity"
+file = "examples/puzzles.py"
+bot_name = "PuzzleBot"
+requires = ["pillow"]
+commands = [
+  ["!puzzle", "show the puzzle"],
+  ["!p B3", "make a move"],
+  ["!next", "another puzzle"],
+  ["!pick wires", "pick a kind"],
+  ["!phelp", "all controls"],
+]

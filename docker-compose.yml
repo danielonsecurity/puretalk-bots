@@ -1,0 +1,16 @@
+# All your PureTalk bots in one container, set up in bots.toml next to this file.
+#
+#   docker compose up -d            start (the first time, open the link shown in the logs)
+#   docker compose logs -f          what the bots say
+#   docker compose pull && docker compose up -d        update
+#
+# Save bots.toml and the bots you changed restart by themselves.
+services:
+  bots:
+    image: ghcr.io/danielonsecurity/puretalk-bots:latest
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 20s
+    volumes:
+      # bots.toml, and state/ with the bots' tokens and saved games: keep both private.
+      - .:/config

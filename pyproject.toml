@@ -10,7 +10,7 @@ urls = { Homepage = "https://github.com/danielonsecurity/puretalk-bots" }
 readme = "README.md"
 license = { text = "GPL-3.0" }
 requires-python = ">=3.9"
-dependencies = ["websockets>=13"]
+dependencies = ["websockets>=13", "tomli>=2; python_version < '3.11'"]
 
 [project.scripts]
 puretalk = "puretalk.cli:main"

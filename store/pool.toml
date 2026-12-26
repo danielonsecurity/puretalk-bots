@@ -1,0 +1,17 @@
+name = "8-ball pool"
+icon = "🎱"
+category = "games"
+tagline = "Aim, shoot and watch the balls roll as an animation."
+description = "An open table for everyone or a 1v1 match, with an optional coin bet. Every shot is simulated and comes back as a GIF."
+author = "danielonsecurity"
+file = "examples/pool.py"
+bot_name = "PoolBot"
+requires = ["pillow"]
+image = "pool_preview.gif"
+commands = [
+  ["!pool", "show the table"],
+  ["!pool 1v1", "start a match"],
+  ["!aim 45", "preview a shot"],
+  ["!s 74", "shoot with power 74"],
+  ["!pool reset", "rack new balls"],
+]

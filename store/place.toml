@@ -1,0 +1,19 @@
+name = "Pixel canvas"
+icon = "🎨"
+category = "fun"
+tagline = "One shared canvas, one pixel at a time."
+description = "Everyone paints on the same picture, with a short wait between pixels."
+author = "danielonsecurity"
+file = "examples/place.py"
+bot_name = "PlaceBot"
+requires = ["pillow"]
+commands = [
+  ["!place", "show the canvas"],
+  ["!paint 3 2 red", "paint a pixel"],
+  ["!colors", "the colors"],
+  ["!reset", "start over"],
+]
+
+[[settings]]
+line = '''args = ["--size", "32", "--timeout", "5"]'''
+help = "Canvas size, and seconds between pixels."

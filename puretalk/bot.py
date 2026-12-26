@@ -122,6 +122,9 @@ class Bot(Client):
         token: Optional[str] = None,
         debug: bool = False,
     ):
+        # Set by `puretalk bots run` (fleet.py): bots.toml decides over what the code says.
+        name = os.environ.get("PURETALK_BOT_NAME") or name
+        rooms = [r for r in os.environ.get("PURETALK_ROOMS", "").split(",") if r] or rooms
         url = (url or os.environ.get("PURETALK_URL") or config.DEFAULT_URL).rstrip("/")
         super().__init__(url, token or bot_token(name, url), debug=debug)
         self.name = name
@@ -135,6 +138,12 @@ class Bot(Client):
         self._timers: List[tuple] = []
         self._startup: List[Callable[[], Awaitable[None]]] = []
         Client.on_message(self, self._dispatch)
+        self._started = False
+        Client.on_connect(self, self._rejoin_after_reconnect)
+        # A folder for files the bot keeps (scores, saves).
+        self.data_dir = Path(os.environ.get("PURETALK_DATA") or ".")
+        self._private_words: Optional[dict] = None
+        Client.on_connect(self, self._declare_private)
 
     # -- decorators ---------------------------------------------------------------
 
@@ -152,6 +161,16 @@ class Bot(Client):
         """Anything a person says where the bot is (not commands, not the bot itself)."""
         self._chat.append(fn)
         return fn
+
+    def private_words(self, words, nsfw_words=()) -> None:
+        """In 1-on-1 chats (where PureTalk's admin allows this bot) it only gets its commands,
+        and these words when someone says them. nsfw_words count in 18+ chats only.
+        Everything arrives like a message in a room; see msg.is_private."""
+        self._private_words = {"words": list(words), "nsfw_words": list(nsfw_words)}
+
+    async def _declare_private(self) -> None:
+        if self._private_words is not None:
+            await self._raw({"type": "private_triggers", "commands": list(self._commands), **self._private_words})
 
     def every(self, seconds: float):
         """Run fn() every `seconds` while the bot is up."""
@@ -176,8 +195,7 @@ class Bot(Client):
         except KeyboardInterrupt:
             print("\nStopped.")
 
-    async def _main(self) -> None:
-        await self.start()
+    async def _join_homes(self) -> None:
         if len(self.homes) > 1:
             for r in self.homes:
                 try:
@@ -186,6 +204,22 @@ class Bot(Client):
                     print(f"[{self.name}] couldn't join {r}: {e!r}")
         elif self.home and self.room != self.home:
             await self.join(self.home)
+
+    async def _rejoin_after_reconnect(self) -> None:
+        """Back after a connection drop: into its rooms again if it was taken out meanwhile
+        (e.g. away so long the server removed it)."""
+        if not self._started:
+            return  # the first connect: _main joins
+        try:
+            await self.fresh_state()
+            await self._join_homes()
+        except Exception as e:
+            print(f"[{self.name}] couldn't rejoin its rooms after reconnecting: {e!r}")
+
+    async def _main(self) -> None:
+        await self.start()
+        await self._join_homes()
+        self._started = True
         where = ", ".join(self.rooms) if len(self.homes) > 1 else (self.room or "no room")
         print(f"🤖 {self.name} is online in {where}. Commands: {', '.join(self.prefix + c for c in self._commands) or '-'}. Ctrl+C to stop.")
         for fn in self._startup:

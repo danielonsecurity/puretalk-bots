@@ -1,0 +1,16 @@
+name = "Chess"
+icon = "♟️"
+category = "games"
+tagline = "Player against player, full rules, on a crisp board."
+description = "Challenge the room, with or without a coin bet. Knows castling, en passant, draws and checkmate. There is a sandbox board to try things out."
+author = "danielonsecurity"
+file = "examples/chess_bot.py"
+bot_name = "ChessBot"
+requires = ["chess", "pillow"]
+commands = [
+  ["!chess", "show the board"],
+  ["!chess 25", "open a match for 25 coins"],
+  ["!chess join", "take the challenge"],
+  ["!mv e4", "play a move"],
+  ["!resign", "give up"],
+]

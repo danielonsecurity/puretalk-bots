@@ -6,6 +6,7 @@
     puretalk chat [ROOM]                interactive chat (joins ROOM first if given)
     puretalk listen [ROOM]              print every message as a JSON line (for scripts)
     puretalk send ROOM TEXT             join ROOM if needed and say TEXT
+    puretalk bots run                   run every bot in bots.toml (puretalk bots -h)
 
 In `chat`, lines you type are sent. These are handled locally:
     /join ROOM   /leave   /match   /next   /stop   /rooms   /who
@@ -209,6 +210,11 @@ def cmd_logout(args) -> None:
 
 
 def main(argv=None) -> None:
+    args_in = sys.argv[1:] if argv is None else list(argv)
+    if args_in[:1] == ["bots"]:  # its own command line (fleet.py)
+        from . import fleet
+
+        return fleet.main(args_in[1:])
     p = argparse.ArgumentParser(prog="puretalk", description="PureTalk from the command line.", formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__)
     p.add_argument("--url", help="instance URL (default: saved login, $PURETALK_URL or https://puretalk.chat)")
     p.add_argument("--token", help="token to use instead of the saved login ($PURETALK_TOKEN)")

@@ -171,6 +171,9 @@ async def post(msg, query: str, caption: str = "", source=giphy) -> bool:
     return bool(url)
 
 
+bot.private_words(TRIGGERS, NSFW_TRIGGERS)
+
+
 def triggers(nsfw: bool) -> dict:
     return {**TRIGGERS, **NSFW_TRIGGERS} if nsfw else TRIGGERS
 
@@ -181,19 +184,19 @@ async def gif(msg, args):
         extra = f" In here, {bot.prefix}red <words> gets the explicit kind 🔞" if msg.room_is_nsfw else ""
         await msg.reply(f"Try {bot.prefix}gif dancing penguin. I also react to words like: {', '.join(sorted(triggers(msg.room_is_nsfw)))}.{extra}")
         return
-    if not await post(msg, args[:80], f"{msg.sender}: {args[:80]}"):
+    if not await post(msg, args[:80], args[:80] if msg.is_private else f"{msg.sender}: {args[:80]}"):
         await msg.reply(f"No GIF found for {args[:80]!r} 🤷")
 
 
 @bot.command("red", "nsfw")
 async def red(msg, args):
     if not msg.room_is_nsfw:
-        await msg.reply("🔞 That one only works in 18+ rooms.")
+        await msg.reply("🔞 That one is off in this chat: it needs NSFW on for both of you." if msg.is_private else "🔞 That one only works in 18+ rooms.")
         return
     if not args:
         await msg.reply(f"Try {bot.prefix}red spanking")
         return
-    if not await post(msg, args[:80], f"🔞 {msg.sender}: {args[:80]}", redgifs):
+    if not await post(msg, args[:80], f"🔞 {args[:80]}" if msg.is_private else f"🔞 {msg.sender}: {args[:80]}", redgifs):
         await msg.reply(f"Nothing I'm allowed to post for {args[:80]!r} 🤷")
 
 

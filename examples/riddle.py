@@ -27,6 +27,7 @@ don't matter. Words like "a", "an" and "the" at the start don't either.
 
 import argparse
 import json
+import os
 import re
 import time
 from pathlib import Path
@@ -45,7 +46,7 @@ if bool(opts.riddle) != bool(opts.answer):
     parser.error("--riddle and --answer go together")
 
 bot = Bot("RiddleBot", room=opts.room)
-STATE_FILE = Path(__file__).with_name("riddle.json")
+STATE_FILE = Path(os.environ.get("PURETALK_DATA") or Path(__file__).parent) / "riddle.json"
 MAX_PAYMENT = 1000  # PureTalk's limit for one payment; bigger prizes go in parts
 KEYS = {"riddle", "answer", "hints", "prize", "hint_every", "used", "last_hint"}
 
@@ -53,8 +54,21 @@ state = {}  # the KEYS above; empty when there's no riddle
 solving = False  # set while the winner is paid, so two right answers can't both win
 
 
+# Run by `puretalk bots run`, a restart (or a reboot) starts this again with the same riddle:
+# go on with it, or, once solved, don't pay for it twice.
+SUPERVISED = bool(os.environ.get("PURETALK_DATA"))
+source = json.dumps([opts.riddle, opts.answer, opts.hint, opts.prize, opts.hint_every])
+
+
 def save():
-    STATE_FILE.write_text(json.dumps(state))
+    STATE_FILE.write_text(json.dumps({**state, "source": source}))
+
+
+def load():
+    try:
+        return json.loads(STATE_FILE.read_text())
+    except (OSError, ValueError):
+        return {}
 
 
 def normal(text):
@@ -81,7 +95,8 @@ def board():
 
 @bot.on_start
 async def ready():
-    if opts.riddle:  # a new riddle from the command line replaces any saved one
+    saved = load()
+    if opts.riddle and not (SUPERVISED and saved.get("source") == source):  # a new riddle from the command line replaces any saved one
         coins = await bot.balance()
         amount = opts.prize or coins
         if amount < 1 or amount > coins:
@@ -92,13 +107,12 @@ async def ready():
         save()
         await bot.say(f"New riddle! The first one to solve it wins {amount} coins.\n{board()}")
         return
-    try:
-        saved = json.loads(STATE_FILE.read_text())
-        if KEYS <= saved.keys():  # skip a file from an older version of this bot
-            state.update(saved)
-    except (OSError, ValueError):
-        pass
-    print("Picked up the saved riddle." if state else "No riddle: start me with --riddle and --answer.")
+    if KEYS <= saved.keys():  # skip a file from an older version of this bot
+        state.update({k: saved[k] for k in KEYS})
+    if state:
+        print("Picked up the saved riddle.")
+    else:
+        print("This riddle was solved: give me a new one." if saved.get("source") == source and opts.riddle else "No riddle: start me with --riddle and --answer.")
 
 
 @bot.command("riddle")

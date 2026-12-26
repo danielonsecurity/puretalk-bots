@@ -1,0 +1,20 @@
+name = "Game Boy Tetris"
+icon = "🧱"
+category = "games"
+tagline = "The room plays one Game Boy, move by move."
+description = "Runs the real game in an emulator and posts what happens as a GIF. Games are saved. You need your own copy of the game file."
+author = "danielonsecurity"
+file = "examples/gameboy.py"
+bot_name = "TetrisBot"
+requires = ["pyboy", "numpy", "pillow"]
+commands = [
+  ["!tetris", "start, or show the board"],
+  ["!t 3l a drop", "chain moves"],
+  ["!drop", "drop the piece"],
+  ["!undo", "take back a move"],
+]
+
+[[settings]]
+line = '''args = ["./Tetris.gb"]'''
+help = "Put your Tetris .gb file in the same folder as bots.toml."
+required = true

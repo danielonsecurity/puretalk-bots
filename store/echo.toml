@@ -1,0 +1,8 @@
+name = "Echo"
+icon = "🦜"
+category = "tools"
+tagline = "Repeats what people say: the smallest possible bot."
+description = "To see whether your setup works, or as a start for your own. Best in a group of your own."
+author = "danielonsecurity"            # your GitHub name
+file = "examples/echo.py"
+bot_name = "EchoBot"

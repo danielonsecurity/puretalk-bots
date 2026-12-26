@@ -12,3 +12,8 @@ dist/
 .idea/
 .DS_Store
 examples/riddle.json
+
+# Your own bots' settings, tokens and saved games
+/bots.toml
+/state/
+*.gb

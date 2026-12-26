@@ -61,7 +61,7 @@ TRIGGER_NICKS: list[str] = []
 RESPOND_TO_ALL = False
 
 # Edit SYSTEM_PROMPT to give your bot any personality, role, or instructions.
-SYSTEM_PROMPT = f"""You are {BOT_NAME}, a witty, quick-thinking chat room regular.
+SYSTEM_PROMPT = os.getenv("SYSTEM_PROMPT") or f"""You are {BOT_NAME}, a witty, quick-thinking chat room regular.
 
 Instructions:
 - Reply naturally to what people say in the room using the recent chat context.

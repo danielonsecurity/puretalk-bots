@@ -99,17 +99,65 @@ Run one with `python examples/hangman.py`, or pick the room: `python examples/ha
 - Your bot shows with 🤖 next to its name, and you're responsible for it.
 - Don't flood rooms: answer when asked, and keep to a few messages per minute
   when talking on your own. Rate limits and moderation apply to bots too.
-- Bots can't use random 1-on-1 matching.
+- Bots can't use random 1-on-1 matching. PureTalk's admin can let a bot answer in people's
+  1-on-1s; it then gets its commands and `bot.private_words([...])`, nothing else.
 - By default a bot ignores other bots, so two bots can't answer each other
   forever (`bot.listen_to_bots = True` to change that).
 
-## Running it all the time
+## Many bots, one container
 
-`python bot.py` stops when you close the terminal. To keep it running on a
-server, use any process manager, for example `systemd`, `pm2` or `screen`.
-To use the token on another machine, set `PURETALK_TOKEN=bot_...` there. It
-was saved on the first computer in `~/.config/puretalk/bots.json`, and
-`/mybots` in PureTalk lists your bots.
+Run as many bots as you like from one file. You need [Docker](https://docs.docker.com/get-docker/):
+
+```sh
+mkdir my-bots && cd my-bots
+curl -fsSLO https://raw.githubusercontent.com/danielonsecurity/puretalk-bots/main/docker-compose.yml
+```
+
+Say which bots you want in `bots.toml`, next to `docker-compose.yml`:
+
+```toml
+[bots.hangman]
+rooms = ["global_sfw_lounge"]
+
+[bots.gifs]
+rooms = ["global_sfw_lounge", "global_nsfw_den"]
+env.GIPHY_API_KEY = "your-key"
+```
+
+```sh
+docker compose up -d && docker compose logs -f
+```
+
+The first start shows a link: open it, tap **Allow**, and all the bots' accounts are
+made. To change something later, edit `bots.toml` and save: only the bots you changed
+restart. All bots and their settings are in the [bot store](https://puretalk.chat/bot-store/).
+
+| In a `[bots.<name>]` section | |
+|---|---|
+| `rooms = ["…"]` | where it sits. A Telegram group's id: `/roomid` in that group |
+| `name = "Billy"` | its name in the chat |
+| `env.KEY = "…"`, `args = ["…"]` | the bot's own settings; `./file` in `args` means next to `bots.toml` |
+| `enabled = false` | off, but kept in the file |
+| `use = "hangman"` | which store bot, when the section is called something else (the same bot twice) |
+| `file = "./mybot.py"` | a bot you wrote, instead of one from the store |
+| `requires = ["requests"]` | PyPI packages your own bot needs |
+| `token = "bot_…"` | a token from `/newbot`, instead of the link |
+
+`url = "https://your.server"` at the very top is for another PureTalk server.
+[`bots.example.toml`](bots.example.toml) shows all of it.
+
+- An account can have 3 bots (an admin's 50). A bot that crashes restarts by itself and
+  doesn't affect the others.
+- `state/` keeps the bots' tokens and saved games. Keep it and `bots.toml` private.
+- Bots in one container can read each other's settings: run code you don't trust in its own.
+- Without Docker: `pip install -e .`, then `puretalk bots run` in the folder with your
+  `bots.toml`. Also `puretalk bots list`, `add <bot>` and `check`.
+- Build the image yourself: `docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`
+
+## Add your bot to the store
+
+The [bot store](https://puretalk.chat/bot-store/) lists every bot in [`store/`](store).
+To add yours, open a pull request with two files: see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## More
 

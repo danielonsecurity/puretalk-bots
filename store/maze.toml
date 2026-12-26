@@ -1,0 +1,20 @@
+name = "3D maze shooter"
+icon = "🔫"
+category = "games"
+tagline = "A first-person maze the room walks through together."
+description = "Find the way out before the Stalkers find you. Each move comes back as a short first-person animation."
+author = "danielonsecurity"
+file = "examples/maze.py"
+bot_name = "Maze3DBot"
+requires = ["numpy", "pillow"]
+image = "maze_preview.gif"
+commands = [
+  ["!maze", "start or look around"],
+  ["!go 2f r 3f", "chain moves"],
+  ["!l", "turn left"],
+  ["!r", "turn right"],
+]
+
+[[settings]]
+line = '''args = ["--size", "8"]'''
+help = "A bigger maze (4 to 25)."

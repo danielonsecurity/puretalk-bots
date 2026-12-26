@@ -101,6 +101,11 @@ class Message:
         return self.meta.get("room_type") == "nsfw"
 
     @property
+    def is_private(self) -> bool:
+        """True if it's from two people's 1-on-1 (the sender is then always "Someone")."""
+        return bool(self.meta.get("private"))
+
+    @property
     def sender_label(self) -> Optional[str]:
         """The sender as PureTalk shows it, badges included (e.g. '🤖 👤 Melissa')."""
         return (self.meta.get("sender") or {}).get("name")
@@ -276,6 +281,15 @@ class Client:
     """Connects to a PureTalk instance as a bot (bot_ token) or as you (a CLI login)."""
 
     PING_SECONDS = 25
+    # Network trouble on the bot's side: the server answers every ping, so a socket that
+    # hears nothing this long is dead (a dropped network often never closes it) and is
+    # replaced. Messages wait while offline and are resent until the server confirms them
+    # (it ignores a resend it already handled); one undeliverable this long is dropped.
+    # After a reconnect, messages that arrived meanwhile are replayed, unless this old.
+    STALE_SECONDS = 70
+    OUTBOX_MAX_AGE = 300
+    REPLAY_MAX_AGE = 600
+    CONNECT_WAIT = 30  # press()/action()/... wait this long for the connection to come back
 
     def __init__(
         self,
@@ -304,6 +318,10 @@ class Client:
         }
         self._ws = None
         self._rev = 0
+        self._up: Optional[asyncio.Event] = None  # set while connected (created on start())
+        self._last_rx = 0.0
+        self._state_seq = 0  # counts state events (to wait for a fresh one)
+        self._outbox: dict = {}  # client_id -> (frame, time queued): sent, not yet confirmed
         self._ready: Optional[asyncio.Event] = (
             None  # created on start(), inside the event loop
         )
@@ -376,6 +394,8 @@ class Client:
         """Connects (and keeps reconnecting in the background); returns once the first state arrived."""
         if self._ready is None:
             self._ready = asyncio.Event()
+        if self._up is None:
+            self._up = asyncio.Event()
         if not self._task:
             self._task = asyncio.create_task(self._run_forever())
         await asyncio.wait_for(self._ready.wait(), timeout)
@@ -416,12 +436,17 @@ class Client:
                     self._ws_url(), max_size=2**22, ping_interval=None
                 ) as ws:
                     self._ws = ws
+                    self._last_rx = time.monotonic()
+                    if self._up:
+                        self._up.set()
                     delay = 1
                     await self._raw({"type": "sync", "after_rev": self._rev})
-                    pinger = asyncio.create_task(self._ping())
+                    pinger = asyncio.create_task(self._ping(ws))
                     try:
                         await self._emit("connect")
+                        await self._flush_outbox()
                         async for raw in ws:
+                            self._last_rx = time.monotonic()
                             await self._handle(json.loads(raw))
                             await asyncio.sleep(
                                 0
@@ -443,20 +468,70 @@ class Client:
                     print(f"[puretalk] disconnected: {e}")
             finally:
                 self._ws = None
+                if self._up:
+                    self._up.clear()
             if self._stopping:
                 return
             await asyncio.sleep(delay)
             delay = min(delay * 2, 30)
 
-    async def _ping(self) -> None:
+    async def _ping(self, ws) -> None:
+        """Heartbeat and watchdog: a socket the server stopped answering is dropped."""
         while True:
             await asyncio.sleep(self.PING_SECONDS)
-            await self._raw({"type": "ping"})
+            if time.monotonic() - self._last_rx > self.STALE_SECONDS:
+                print("[puretalk] no answer from the server; reconnecting")
+                try:
+                    await asyncio.wait_for(ws.close(), 3)
+                except Exception:
+                    pass
+                transport = getattr(ws, "transport", None)
+                if transport is not None:
+                    transport.abort()  # a dead network never finishes the closing handshake
+                return
+            try:
+                await ws.send(json.dumps({"type": "ping"}))
+            except Exception:
+                continue  # the receive loop notices the closed socket
+            # Unconfirmed for a while: the socket may have died before the server read it.
+            await self._flush_outbox(min_age=10)
 
     async def _raw(self, frame: dict) -> None:
+        if self._ws is None and self._up is not None and not self._stopping:
+            try:  # briefly offline (reconnecting): wait for the connection instead of failing
+                await asyncio.wait_for(self._up.wait(), self.CONNECT_WAIT)
+            except asyncio.TimeoutError:
+                pass
         if self._ws is None:
             raise PureTalkError("not connected")
         await self._ws.send(json.dumps(frame))
+
+    async def _queue(self, frame: dict) -> None:
+        """Messages: kept until the server confirms them, resent after a reconnect."""
+        self._outbox[frame["client_id"]] = (frame, time.monotonic())
+        ws = self._ws
+        if ws is not None:
+            try:
+                await ws.send(json.dumps(frame))
+            except Exception:
+                pass  # resent once the connection is back
+
+    async def _flush_outbox(self, min_age: float = 0) -> None:
+        now = time.monotonic()
+        for cid, (frame, at) in list(self._outbox.items()):
+            if now - at > self.OUTBOX_MAX_AGE:
+                self._outbox.pop(cid, None)
+                print(f"[puretalk] dropped a message that couldn't be delivered for {int(now - at)}s")
+                continue
+            if now - at < min_age:
+                continue
+            ws = self._ws
+            if ws is None:
+                return
+            try:
+                await ws.send(json.dumps(frame))
+            except Exception:
+                return
 
     async def _emit(self, kind: str, *args) -> None:
         for fn in list(self._handlers[kind]):
@@ -489,12 +564,15 @@ class Client:
             if not fut.done():
                 fut.set_result(ev)
         t = ev.get("type")
+        if t == "ack":
+            self._outbox.pop(ev.get("client_id"), None)
         if t == "payment":
             fut = self._payments.pop(ev.get("request_id"), None)
             if fut and not fut.done():
                 fut.set_result(ev)
         if t == "state":
             self.state = ev
+            self._state_seq += 1
             if ev.get("reply_keyboard"):
                 self.reply_keyboard = ev["reply_keyboard"].get("keyboard") or []
             if self._ready:
@@ -503,11 +581,14 @@ class Client:
         elif t == "message":
             await self._on_message(ev["message"])
         elif t == "sync":
+            oldest = time.time() - self.REPLAY_MAX_AGE
             for m in ev.get("messages") or []:
                 if m.get("deleted"):
                     self.messages.pop(m.get("message_id"), None)
                 else:
-                    await self._on_message(m, quiet=bool(ev.get("full")))
+                    # Missed while offline: answered now, unless too old to make sense.
+                    stale = (m.get("date") or 0) < oldest
+                    await self._on_message(m, quiet=bool(ev.get("full")) or stale)
             self._rev = max(self._rev, ev.get("rev") or 0)
         elif t == "delete":
             self.messages.pop(ev.get("message_id"), None)
@@ -524,6 +605,8 @@ class Client:
 
     async def _on_message(self, m: dict, quiet: bool = False) -> None:
         self._rev = max(self._rev, m.get("rev") or 0)
+        if m.get("client_id"):
+            self._outbox.pop(m["client_id"], None)  # the echo of our own message
         msg = _message(self, m)
         known = self.messages.get(msg.id)
         if known is not None and known.rev >= msg.rev:
@@ -551,7 +634,7 @@ class Client:
             frame["reply_to"] = reply_to
         if room:
             frame["room"] = room
-        await self._raw(frame)
+        await self._queue(frame)
 
     say = send
 
@@ -664,7 +747,7 @@ class Client:
         }
         if room:
             frame["room"] = room
-        await self._raw(frame)
+        await self._queue(frame)
 
     # -- coins (bots only) -----------------------------------------------------------
 
@@ -790,6 +873,17 @@ class Client:
     async def menu(self) -> None:
         """Ask the bot for its main menu."""
         await self.send("/start")
+
+    async def fresh_state(self, timeout: float = 10) -> dict:
+        """Asks the server for the current state and waits for it."""
+        seq = self._state_seq
+        await self._raw({"type": "get_state"})
+        end = time.monotonic() + timeout
+        while self._state_seq == seq:
+            if time.monotonic() > end:
+                raise asyncio.TimeoutError("no state from the server")
+            await asyncio.sleep(0.05)
+        return self.state
 
     async def wait_state(
         self, predicate: Callable[[dict], bool], timeout: float = 10

@@ -1,0 +1,25 @@
+name = "AI character"
+icon = "🧠"
+category = "ai"
+tagline = "A character you describe, who chats along in the room."
+description = "Answers when someone says its name or replies to it. You write who it is. What people say near it is sent to Groq, the AI service that writes its answers."
+author = "danielonsecurity"
+file = "examples/llmbot.py"
+bot_name = "MyGroqBot"
+requires = ["groq"]
+commands = [
+  ["Hey MyGroqBot!", "say its name to talk to it"],
+]
+
+[[settings]]
+line = '''env.GROQ_API_KEY = "your-key"'''
+help = "A free key from https://console.groq.com"
+required = true
+
+[[settings]]
+line = '''name = "Rusty"'''
+help = "Its name."
+
+[[settings]]
+line = '''env.SYSTEM_PROMPT = "You are Rusty, a grumpy pirate. Answer in one or two short sentences."'''
+help = "Who it is."
