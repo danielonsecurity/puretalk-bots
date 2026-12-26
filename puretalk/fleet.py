@@ -152,6 +152,7 @@ def load_config(path: Path, store: Optional[Dict[str, dict]] = None):
             "file": str(file),
             "token": str(entry.get("token") or ""),
             "rooms": rooms,
+            "roomless": entry.get("rooms") == [],  # left out: the bot's usual rooms
             # ./file means next to bots.toml, whatever folder the bot runs in
             "args": [str(base / a) if a.startswith("./") else a for a in _strings(entry.get("args", []), f"{where} args")],
             "env": {k: ("1" if v is True else "0" if v is False else str(v)) for k, v in env.items()},
@@ -268,6 +269,8 @@ class Runner:
         )
         if self.spec["rooms"]:
             env["PURETALK_ROOMS"] = ",".join(self.spec["rooms"])
+        elif self.spec["roomless"]:
+            env["PURETALK_ROOMS"] = "none"
         return env
 
     def _loop(self) -> None:
@@ -461,7 +464,7 @@ def main(argv: Optional[List[str]] = None) -> None:
             sys.exit(f"{e}")
         print(f"{path} is fine: {len(bots)} bot(s) on {url}")
         for bot_id, s in bots.items():
-            print(f"  {bot_id}: {s['name']} in {', '.join(s['rooms']) or 'its usual rooms'}")
+            print(f"  {bot_id}: {s['name']} in {', '.join(s['rooms']) or ('no room, only 1-on-1s' if s['roomless'] else 'its usual rooms')}")
         for c in clashes(bots):
             print(f"Note: {c}")
         return

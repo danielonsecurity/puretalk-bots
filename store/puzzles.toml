@@ -6,6 +6,7 @@ description = "Lasers, pipes, dials, wires, keypads, sokoban and more. Anyone in
 author = "danielonsecurity"
 file = "examples/puzzles.py"
 bot_name = "PuzzleBot"
+private = true
 requires = ["pillow"]
 commands = [
   ["!puzzle", "show the puzzle"],

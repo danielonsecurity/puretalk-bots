@@ -6,6 +6,7 @@ description = "Find the way out before the Stalkers find you. Each move comes ba
 author = "danielonsecurity"
 file = "examples/maze.py"
 bot_name = "Maze3DBot"
+private = true
 requires = ["numpy", "pillow"]
 image = "maze_preview.gif"
 commands = [

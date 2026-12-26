@@ -6,6 +6,7 @@ description = "Challenge the room, with or without a coin bet. Knows castling, e
 author = "danielonsecurity"
 file = "examples/chess_bot.py"
 bot_name = "ChessBot"
+private = true
 requires = ["chess", "pillow"]
 commands = [
   ["!chess", "show the board"],

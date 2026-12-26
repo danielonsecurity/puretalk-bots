@@ -6,6 +6,7 @@ description = "Start a round and everyone guesses. The board is drawn as a pictu
 author = "danielonsecurity"
 file = "examples/hangman.py"
 bot_name = "HangmanBot"
+private = true
 requires = ["pillow"]
 commands = [
   ["!hangman", "start a round"],

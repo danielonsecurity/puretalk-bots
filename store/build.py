@@ -18,7 +18,7 @@ from puretalk.fleet import load_store, tomllib  # noqa: E402
 
 CATEGORIES = {"games", "fun", "ai", "tools"}
 REQUIRED = {"name": 40, "icon": 8, "category": 10, "tagline": 90, "description": 400, "author": 39, "file": 100, "bot_name": 32}
-OPTIONAL = {"rooms", "adult", "requires", "image", "commands", "settings"}
+OPTIONAL = {"rooms", "adult", "private", "requires", "image", "commands", "settings"}
 SECRET = re.compile(r"bot_[0-9a-f]{20,}|gsk_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9_-]{20,}")
 
 
@@ -42,6 +42,8 @@ def problems(bot_id: str, m: dict) -> list:
         out.append("author must be a GitHub name")
     if m.get("rooms", "one") != "one":
         out.append('rooms can only be "one"; leave it out otherwise')
+    if m.get("private", True) is not True:
+        out.append("private can only be true; leave it out otherwise")
     for r in m.get("requires", []):
         if not re.fullmatch(r"[A-Za-z0-9._-]+(\[[a-z,]+\])?([<>=!~]=?[0-9.*]+(,[<>=!~]=?[0-9.*]+)*)?", r):
             out.append(f"requires: {r!r} must be a package from PyPI, like pillow or pillow>=10")

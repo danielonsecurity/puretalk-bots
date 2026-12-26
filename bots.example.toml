@@ -17,6 +17,10 @@ name = "Billy"                    # its name in the chat
 # env.GIPHY_API_KEY = "your-key"  # settings and keys a bot needs
 # enabled = false                 # switched off, but kept here
 
+# Only in your own 1-on-1 chats: no room, then switch it on with /chatbots in PureTalk.
+# [bots.chess]
+# rooms = []
+
 # The same bot twice:
 # [bots.pirate]
 # use = "llmbot"

@@ -99,8 +99,10 @@ Run one with `python examples/hangman.py`, or pick the room: `python examples/ha
 - Your bot shows with 🤖 next to its name, and you're responsible for it.
 - Don't flood rooms: answer when asked, and keep to a few messages per minute
   when talking on your own. Rate limits and moderation apply to bots too.
-- Bots can't use random 1-on-1 matching. PureTalk's admin can let a bot answer in people's
-  1-on-1s; it then gets its commands and `bot.private_words([...])`, nothing else.
+- Bots can't use random 1-on-1 matching. Your bot can answer in your own 1-on-1s: switch it
+  on with `/chatbots` in PureTalk (the other person sees it's yours and can switch it off).
+  For everyone's 1-on-1s, PureTalk's admin has to allow it. Either way it gets its commands
+  and `bot.private_words([...])`, nothing else. See [below](#a-bot-in-your-own-1-on-1-chats).
 - By default a bot ignores other bots, so two bots can't answer each other
   forever (`bot.listen_to_bots = True` to change that).
 
@@ -134,7 +136,7 @@ restart. All bots and their settings are in the [bot store](https://puretalk.cha
 
 | In a `[bots.<name>]` section | |
 |---|---|
-| `rooms = ["…"]` | where it sits. A Telegram group's id: `/roomid` in that group |
+| `rooms = ["…"]` | where it sits. A Telegram group's id: `/roomid` in that group. `[]`: no room, only your 1-on-1s |
 | `name = "Billy"` | its name in the chat |
 | `env.KEY = "…"`, `args = ["…"]` | the bot's own settings; `./file` in `args` means next to `bots.toml` |
 | `enabled = false` | off, but kept in the file |
@@ -153,6 +155,31 @@ restart. All bots and their settings are in the [bot store](https://puretalk.cha
 - Without Docker: `pip install -e .`, then `puretalk bots run` in the folder with your
   `bots.toml`. Also `puretalk bots list`, `add <bot>` and `check`.
 - Build the image yourself: `docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build`
+
+## A bot in your own 1-on-1 chats
+
+You don't need anyone's permission for this, only a bot that runs on your account:
+
+1. Put it in `bots.toml`. `rooms = []` keeps it out of public rooms; list rooms if you want it there too.
+
+   ```toml
+   [bots.hangman]
+   rooms = []
+   ```
+
+2. Start it (`docker compose up -d && docker compose logs -f`, or `puretalk bots run`) and, the
+   first time, open the link and tap **Allow** with the account you chat with.
+3. In PureTalk, on Telegram or the web, send `/chatbots` and tap the bot so it shows ✅.
+4. In your next 1-on-1, type `!hangman`. Both of you see the answers and both can play.
+
+- The other person sees the bot's name and that it's yours, and can switch it off.
+- It works for bots that answer `!commands`: hangman, chess, pool, maze, puzzles, place, tetris
+  and gifs. Trivia, riddle, echo and llmbot need a room.
+- Both people are "Someone" to the bot, so chess and pool are played on an open board where
+  either of you moves, without coins.
+- Not in chats with someone on another PureTalk server.
+- Nothing happens? Check that the bot is running (`/mybots`) and ✅ in `/chatbots`, and update
+  an older container with `docker compose pull && docker compose up -d`.
 
 ## Add your bot to the store
 

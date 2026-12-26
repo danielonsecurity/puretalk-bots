@@ -15,7 +15,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from puretalk import fleet  # noqa: E402
+from puretalk import Bot, fleet  # noqa: E402
 
 
 class FleetTest(unittest.TestCase):
@@ -181,6 +181,19 @@ class Running(FleetTest):
                 return
             time.sleep(0.05)
         self.fail(f"never saw {pattern!r} in:\n{out.getvalue()}")
+
+
+class RoomlessTest(unittest.TestCase):
+    def test_empty_rooms_means_no_room_and_leaving_it_out_the_usual_ones(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "bots.toml"
+            path.write_text('[bots.hangman]\nrooms = []\n[bots.chess]\n')
+            url, bots = fleet.load_config(path)
+            env = {i: fleet.Runner(i, s, url, "bot_x", Path(d))._env(Path(d)) for i, s in bots.items()}
+        self.assertEqual(env["hangman"]["PURETALK_ROOMS"], "none")
+        self.assertNotIn("PURETALK_ROOMS", env["chess"])
+        with mock.patch.dict("os.environ", env["hangman"]):
+            self.assertEqual(Bot("X", rooms=["global_sfw_lounge"]).homes, [])
 
 
 if __name__ == "__main__":

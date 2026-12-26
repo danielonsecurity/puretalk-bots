@@ -21,6 +21,8 @@ commands = [
 
 # Only if it applies:
 # rooms = "one"                       # it can't work in several rooms at once
+# private = true                     # it works in 1-on-1s: people only use its !commands there,
+#                                    # and everyone is called "Someone"
 # adult = true                        # it posts adult content in 18+ rooms
 # requires = ["pillow"]               # packages from PyPI
 # image = "store/yourbot.png"         # a picture or GIF, up to 1 MB

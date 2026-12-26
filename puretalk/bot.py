@@ -124,11 +124,16 @@ class Bot(Client):
     ):
         # Set by `puretalk bots run` (fleet.py): bots.toml decides over what the code says.
         name = os.environ.get("PURETALK_BOT_NAME") or name
-        rooms = [r for r in os.environ.get("PURETALK_ROOMS", "").split(",") if r] or rooms
+        env_rooms = os.environ.get("PURETALK_ROOMS", "")
+        if env_rooms == "none":  # rooms = []: no room at all, only its owner's 1-on-1s
+            room, rooms = None, None
+        else:
+            rooms = [r for r in env_rooms.split(",") if r] or rooms
         url = (url or os.environ.get("PURETALK_URL") or config.DEFAULT_URL).rstrip("/")
         super().__init__(url, token or bot_token(name, url), debug=debug)
         self.name = name
         # One room, or several at once (bots can be in many rooms; see msg.room_is_nsfw).
+        self._roomless = env_rooms == "none"
         self.homes = list(rooms) if rooms else ([room] if room else [])
         self.home = self.homes[0] if self.homes else None
         self.prefix = prefix
@@ -163,8 +168,8 @@ class Bot(Client):
         return fn
 
     def private_words(self, words, nsfw_words=()) -> None:
-        """In 1-on-1 chats (where PureTalk's admin allows this bot) it only gets its commands,
-        and these words when someone says them. nsfw_words count in 18+ chats only.
+        """In 1-on-1 chats (yours, once you switch it on in /chatbots; everyone's if PureTalk's
+        admin allows it) it only gets its commands, and these words when someone says them. nsfw_words count in 18+ chats only.
         Everything arrives like a message in a room; see msg.is_private."""
         self._private_words = {"words": list(words), "nsfw_words": list(nsfw_words)}
 
@@ -196,6 +201,10 @@ class Bot(Client):
             print("\nStopped.")
 
     async def _join_homes(self) -> None:
+        if self._roomless:
+            for r in self.rooms:  # where it sat before
+                await self.leave_room(r)
+            return
         if len(self.homes) > 1:
             for r in self.homes:
                 try:
@@ -220,7 +229,7 @@ class Bot(Client):
         await self.start()
         await self._join_homes()
         self._started = True
-        where = ", ".join(self.rooms) if len(self.homes) > 1 else (self.room or "no room")
+        where = "no room (only 1-on-1s: /chatbots)" if self._roomless else ", ".join(self.rooms) if len(self.homes) > 1 else (self.room or "no room")
         print(f"🤖 {self.name} is online in {where}. Commands: {', '.join(self.prefix + c for c in self._commands) or '-'}. Ctrl+C to stop.")
         for fn in self._startup:
             await fn()

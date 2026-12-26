@@ -6,6 +6,7 @@ description = "Runs the real game in an emulator and posts what happens as a GIF
 author = "danielonsecurity"
 file = "examples/gameboy.py"
 bot_name = "TetrisBot"
+private = true
 requires = ["pyboy", "numpy", "pillow"]
 commands = [
   ["!tetris", "start, or show the board"],

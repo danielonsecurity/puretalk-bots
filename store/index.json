@@ -11,6 +11,7 @@
    "author": "danielonsecurity",
    "file": "examples/chess_bot.py",
    "bot_name": "ChessBot",
+   "private": true,
    "requires": [
     "chess",
     "pillow"
@@ -59,6 +60,7 @@
    "author": "danielonsecurity",
    "file": "examples/gifs.py",
    "bot_name": "GifBot",
+   "private": true,
    "adult": true,
    "commands": [
     [
@@ -88,6 +90,7 @@
    "author": "danielonsecurity",
    "file": "examples/hangman.py",
    "bot_name": "HangmanBot",
+   "private": true,
    "requires": [
     "pillow"
    ],
@@ -159,6 +162,7 @@
    "author": "danielonsecurity",
    "file": "examples/maze.py",
    "bot_name": "Maze3DBot",
+   "private": true,
    "requires": [
     "numpy",
     "pillow"
@@ -199,6 +203,7 @@
    "author": "danielonsecurity",
    "file": "examples/place.py",
    "bot_name": "PlaceBot",
+   "private": true,
    "requires": [
     "pillow"
    ],
@@ -237,6 +242,7 @@
    "author": "danielonsecurity",
    "file": "examples/pool.py",
    "bot_name": "PoolBot",
+   "private": true,
    "requires": [
     "pillow"
    ],
@@ -274,6 +280,7 @@
    "author": "danielonsecurity",
    "file": "examples/puzzles.py",
    "bot_name": "PuzzleBot",
+   "private": true,
    "requires": [
     "pillow"
    ],
@@ -343,6 +350,7 @@
    "author": "danielonsecurity",
    "file": "examples/gameboy.py",
    "bot_name": "TetrisBot",
+   "private": true,
    "requires": [
     "pyboy",
     "numpy",

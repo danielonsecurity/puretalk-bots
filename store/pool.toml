@@ -6,6 +6,7 @@ description = "An open table for everyone or a 1v1 match, with an optional coin 
 author = "danielonsecurity"
 file = "examples/pool.py"
 bot_name = "PoolBot"
+private = true
 requires = ["pillow"]
 image = "pool_preview.gif"
 commands = [

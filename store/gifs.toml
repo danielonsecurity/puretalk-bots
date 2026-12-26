@@ -6,6 +6,7 @@ description = "Clean GIFs in normal rooms. In 18+ rooms also adult clips from ve
 author = "danielonsecurity"
 file = "examples/gifs.py"
 bot_name = "GifBot"
+private = true
 adult = true  # posts adult content in 18+ rooms
 commands = [
   ["!gif dancing penguin", "find a GIF"],

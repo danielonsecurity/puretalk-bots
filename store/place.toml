@@ -6,6 +6,7 @@ description = "Everyone paints on the same picture, with a short wait between pi
 author = "danielonsecurity"
 file = "examples/place.py"
 bot_name = "PlaceBot"
+private = true
 requires = ["pillow"]
 commands = [
   ["!place", "show the canvas"],
