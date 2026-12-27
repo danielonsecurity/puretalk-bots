@@ -14,6 +14,7 @@ import importlib.metadata
 import json
 import os
 import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -244,6 +245,9 @@ class Runner:
         self.id, self.spec, self.url, self.token = bot_id, spec, url, token
         self.dir = state / bot_id
         self.proc: Optional[subprocess.Popen] = None
+        self.problem = ""  # why it stopped last, until it has been up for a while
+        self._last_line = ""
+        self._started = 0.0
         self._stop = threading.Event()
         self._lock = threading.Lock()
         self.thread = threading.Thread(target=self._loop, daemon=True)
@@ -276,7 +280,7 @@ class Runner:
     def _loop(self) -> None:
         delay = 5
         while not self._stop.is_set():
-            started = time.monotonic()
+            self._started = started = time.monotonic()
             try:
                 code = self._run_once()
             except Exception as e:  # e.g. the disk is full: say so and try again
@@ -285,6 +289,7 @@ class Runner:
                 return
             if time.monotonic() - started > HEALTHY_SECONDS:
                 delay = 5
+            self.problem = self._last_line or str(code)
             self.log(f"stopped ({code}); starting again in {delay}s")
             self._stop.wait(delay)
             delay = min(delay * 2, BACKOFF_MAX)
@@ -314,9 +319,16 @@ class Runner:
             )
         for line in self.proc.stdout:  # type: ignore[union-attr]
             if line.strip():
+                self._last_line = line.strip()
                 self.log(line.rstrip("\n"))
         self.proc.stdout.close()  # type: ignore[union-attr]
         return f"exit code {self.proc.wait()}"
+
+    def status(self) -> Dict[str, str]:
+        up = bool(self.proc and self.proc.poll() is None)
+        if up and time.monotonic() - self._started > 20:
+            self.problem = ""
+        return {"state": "running" if up and not self.problem else "starting" if up or not self.problem else "stopped", "error": self.problem[:200]}
 
     def ask_to_stop(self) -> None:
         with self._lock:
@@ -411,6 +423,132 @@ class Fleet:
         self._stop_runners(list(self.runners))
 
 
+# -- set up in a server's admin panel ------------------------------------------------------
+
+
+def store_settings(manifest: dict) -> Optional[List[dict]]:
+    """What the admin can fill in, as {key, help, example, required}. A key is an environment
+    variable or an option (--size). None: it needs a file, which only bots.toml can give it."""
+    out = []
+    for s in manifest.get("settings", []):
+        line, base = tomllib.loads(s["line"]), {"help": s["help"], "required": bool(s.get("required"))}
+        out += [{"key": k, "example": str(v), **base} for k, v in line.get("env", {}).items()]
+        args = line.get("args", [])
+        if any(a.startswith("./") for a in args):
+            if s.get("required"):
+                return None
+            continue
+        out += [{"key": k, "example": v, **base} for k, v in zip(args[::2], args[1::2]) if k.startswith("--")]
+    return out
+
+
+class StoreFleet(Fleet):
+    """Runs what a server's admin picked in the admin panel (PURETALK_RUNNER_TOKEN or _FILE).
+
+    The server only chooses among the bots in this image and fills in their settings. It is
+    not trusted further than that: someone else's server can't make this run anything else.
+    """
+
+    SYNC_SECONDS = 10
+
+    def __init__(self, url: str, state: Path, maximum: int = 6):
+        super().__init__(state / "unused", state)
+        self.url, self.max = url.rstrip("/"), maximum
+        self.store = {i: (m, s) for i, m in load_store().items() if (s := store_settings(m)) is not None}
+        self._next = 0.0
+        self._said = ""
+
+    def _say(self, text: str) -> None:
+        if text != self._said:
+            print(text, flush=True)
+            self._said = text
+
+    def _secret(self) -> str:
+        if os.environ.get("PURETALK_RUNNER_TOKEN"):
+            return os.environ["PURETALK_RUNNER_TOKEN"].strip()
+        try:
+            return Path(os.environ["PURETALK_RUNNER_TOKEN_FILE"]).read_text(encoding="utf-8").strip()
+        except OSError:
+            return ""
+
+    def catalog(self) -> List[dict]:
+        keep = ("name", "icon", "category", "tagline", "description", "bot_name", "commands")
+        return [
+            {"id": i, **{k: m[k] for k in keep if k in m}, "adult": bool(m.get("adult")), "one_room": m.get("rooms") == "one", "settings": settings}
+            for i, (m, settings) in self.store.items()
+        ]
+
+    def _spec(self, bot: dict) -> dict:
+        manifest, settings = self.store[bot["use"]]
+        known = {s["key"] for s in settings}
+        env, args = {}, []
+        for key, value in bot["settings"].items():
+            if key not in known or not isinstance(value, str) or "\0" in value:
+                raise ValueError(f"setting {key!r}")
+            if not key.startswith("--"):
+                env[key] = value
+            elif value.startswith("-"):
+                raise ValueError(f"setting {key!r}")
+            else:
+                args += [key, value]
+        rooms = bot["rooms"]
+        if not isinstance(rooms, list) or not rooms or not all(isinstance(r, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,80}", r) for r in rooms):
+            raise ValueError("rooms")
+        name, token = bot["name"], bot["token"]
+        if not isinstance(name, str) or not re.fullmatch(r"[^\0\r\n]{1,64}", name) or not isinstance(token, str) or not re.fullmatch(r"bot_[0-9a-f]{20,}", token):
+            raise ValueError("name or token")
+        return {
+            "name": name,
+            "file": str((store_root() / manifest["file"]).resolve()),
+            "token": token,
+            "rooms": rooms,
+            "roomless": False,
+            "args": args,
+            "env": env,
+            "requires": manifest.get("requires", []),
+        }
+
+    def reload(self) -> None:
+        if time.monotonic() < self._next:
+            return
+        self._next = time.monotonic() + self.SYNC_SECONDS
+        secret = self._secret()
+        if not secret:
+            return self._say("Waiting for the server's token…")
+        try:
+            answer = request(
+                self.url,
+                "POST",
+                "/api/bot-runner/sync",
+                {"store": self.catalog(), "max": self.max, "status": {i: r.status() for i, r in self.runners.items()}},
+                token=secret,
+            )
+            bots, known = answer["bots"], answer["known"]
+        except (PureTalkError, OSError, ValueError, KeyError, TypeError) as e:
+            return self._say(f"{self.url} doesn't answer ({e}); the bots keep running as they were")
+        specs = {}
+        for bot in bots[: self.max]:
+            try:
+                if not re.fullmatch(r"[a-f0-9]{16}", bot["id"]):
+                    raise ValueError("id")
+                specs[bot["id"]] = self._spec(bot)
+            except (KeyError, TypeError, ValueError, AttributeError) as e:
+                self._say(f"Left out a bot the server asked for: {e}")
+        self.specs = specs
+        self._say(f"{len(specs)} bot(s) on {self.url}" if specs else f"No bots yet: add some in the admin panel of {self.url} (Bots)")
+        self._forget({i for i in known if isinstance(i, str)} | set(specs))
+
+    def _forget(self, known: set) -> None:
+        """Bots removed in the panel: their saved data goes too."""
+        for folder in self.state.glob("*"):
+            if re.fullmatch(r"[a-f0-9]{16}", folder.name) and folder.name not in known and folder.is_dir() and not folder.is_symlink():
+                self._stop_runners([i for i in self.runners if i == folder.name])
+                shutil.rmtree(folder, ignore_errors=True)
+
+    def _token(self, spec: dict) -> str:
+        return spec["token"]
+
+
 # -- command line ------------------------------------------------------------------------
 
 
@@ -469,6 +607,12 @@ def main(argv: Optional[List[str]] = None) -> None:
             print(f"Note: {c}")
         return
 
+    if os.environ.get("PURETALK_RUNNER_TOKEN") or os.environ.get("PURETALK_RUNNER_TOKEN_FILE"):
+        state = path.resolve().parent / "state"
+        state.mkdir(parents=True, exist_ok=True)
+        url = os.environ.get("PURETALK_URL") or cli_config.DEFAULT_URL
+        StoreFleet(url, state, int(os.environ.get("PURETALK_RUNNER_MAX") or 6)).run()
+        return
     if not path.exists():
         path.write_text(STARTER, encoding="utf-8")
         print(f"Made {path.resolve()}")

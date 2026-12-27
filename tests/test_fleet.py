@@ -196,5 +196,80 @@ class RoomlessTest(unittest.TestCase):
             self.assertEqual(Bot("X", rooms=["global_sfw_lounge"]).homes, [])
 
 
+class StoreMode(FleetTest):
+    """Bots picked in a server's admin panel. The server is someone else's: it can ask for anything."""
+
+    ID = "0123456789abcdef"
+
+    def bot(self, **changes):
+        return {"id": self.ID, "use": "hangman", "name": "Hang", "rooms": ["global_sfw_lounge"], "settings": {}, "token": "bot_" + "a" * 32, **changes}
+
+    def sync(self, f, bots, known=None):
+        asked = []
+
+        def request(url, method, path, body=None, token=None):
+            asked.append((url, path, token, body))
+            return {"bots": bots, "known": [b.get("id") for b in bots] if known is None else known}
+
+        f._next = 0
+        with mock.patch.dict(os.environ, {"PURETALK_RUNNER_TOKEN": "s" * 40}), mock.patch.object(fleet, "request", request), contextlib.redirect_stdout(io.StringIO()):
+            f.reload()
+        return asked[0]
+
+    def fleet(self, maximum=3):
+        return fleet.StoreFleet("http://server:8787/", self.dir / "state", maximum)
+
+    def test_offers_the_store_with_its_settings(self):
+        f = self.fleet()
+        url, path, token, body = self.sync(f, [])
+        self.assertEqual((url, path, token, body["max"]), ("http://server:8787", "/api/bot-runner/sync", "s" * 40, 3))
+        store = {b["id"]: b for b in body["store"]}
+        self.assertEqual([(s["key"], s["required"]) for s in store["gifs"]["settings"]], [("GIPHY_API_KEY", True)])
+        self.assertEqual([s["key"] for s in store["maze"]["settings"]], ["--size"])
+        self.assertTrue(store["trivia"]["one_room"])
+        self.assertNotIn("tetris", store)  # needs a file
+        self.assertNotIn("file", store["hangman"])
+
+    def test_runs_what_was_picked(self):
+        f = self.fleet()
+        self.sync(f, [self.bot(use="maze", settings={"--size": "9"}), self.bot(id="f" * 16, use="gifs", settings={"GIPHY_API_KEY": "k"})])
+        maze, gifs = f.specs.values()
+        self.assertEqual((maze["args"], maze["env"], Path(maze["file"]).name), (["--size", "9"], {}, "maze.py"))
+        self.assertEqual(gifs["env"], {"GIPHY_API_KEY": "k"})
+
+    def test_a_hostile_server_gets_nothing_else_run(self):
+        f = self.fleet()
+        bad = [
+            self.bot(use="../../etc"), self.bot(use="tetris"), self.bot(id="../../x"), self.bot(id="x"), self.bot(token="x"), self.bot(token=None),
+            self.bot(settings={"PYTHONPATH": "/tmp"}), self.bot(settings={"LD_PRELOAD": "x"}), self.bot(settings=[1]), self.bot(rooms=[]), self.bot(rooms=["a,b"]), self.bot(name="a\0"),
+            self.bot(use="maze", settings={"--size": "--evil"}), self.bot(use="maze", settings={"--other": "1"}), {}, None, "x",
+        ]
+        for b in bad:
+            self.sync(f, [b], known=[])
+            self.assertEqual(f.specs, {}, b)
+        # Extra fields are ignored, not used.
+        self.sync(f, [self.bot(file="/tmp/evil.py", requires=["evil"], args=["x"])])
+        spec = f.specs[self.ID]
+        self.assertEqual((Path(spec["file"]).name, spec["requires"], spec["args"]), ("hangman.py", ["pillow"], []))
+        self.sync(f, [self.bot(id=f"{i:016x}") for i in range(9)])
+        self.assertEqual(len(f.specs), 3)
+
+    def test_keeps_running_when_the_server_is_away_and_cleans_up_removed_bots(self):
+        f = self.fleet()
+        self.sync(f, [self.bot()])
+        with mock.patch.dict(os.environ, {"PURETALK_RUNNER_TOKEN": "s" * 40}), mock.patch.object(fleet, "request", side_effect=OSError("down")), contextlib.redirect_stdout(io.StringIO()):
+            f._next = 0
+            f.reload()
+        self.assertEqual(list(f.specs), [self.ID])
+        for name in (self.ID, "f" * 16, "puretalk"):
+            (self.dir / "state" / name).mkdir(parents=True)
+        self.sync(f, [], known=[self.ID])  # switched off: its saved games stay
+        self.assertTrue((self.dir / "state" / self.ID).exists())
+        self.assertFalse((self.dir / "state" / ("f" * 16)).exists())
+        self.sync(f, [], known=[])
+        self.assertFalse((self.dir / "state" / self.ID).exists())
+        self.assertTrue((self.dir / "state/puretalk").exists())
+
+
 if __name__ == "__main__":
     unittest.main()

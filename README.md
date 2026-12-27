@@ -106,6 +106,12 @@ Run one with `python examples/hangman.py`, or pick the room: `python examples/ha
 - By default a bot ignores other bots, so two bots can't answer each other
   forever (`bot.listen_to_bots = True` to change that).
 
+## Bots picked in a server's admin panel
+
+With `PURETALK_RUNNER_TOKEN` (or `PURETALK_RUNNER_TOKEN_FILE`) the container runs what the server's
+admin chooses under *Bots*, instead of a `bots.toml`: only bots from this store, up to
+`PURETALK_RUNNER_MAX` (6). See [PureTalk's docs](https://github.com/danielonsecurity/puretalk/blob/main/docs/BOTS.md#bots-from-the-store-in-the-admin-panel).
+
 ## Many bots, one container
 
 Run as many bots as you like from one file. You need [Docker](https://docs.docker.com/get-docker/):
