@@ -3,6 +3,7 @@
 import contextlib
 import io
 import os
+import signal
 import sys
 import tempfile
 import textwrap
@@ -16,6 +17,11 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from puretalk import Bot, fleet  # noqa: E402
+
+
+def setUpModule():
+    # Started with & by a shell, a program ignores Ctrl+C, and so would the bots started here.
+    signal.signal(signal.SIGINT, signal.default_int_handler)
 
 
 class FleetTest(unittest.TestCase):

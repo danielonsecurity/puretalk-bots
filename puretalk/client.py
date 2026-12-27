@@ -42,6 +42,13 @@ from . import config
 Handler = Callable[..., Optional[Awaitable[None]]]
 
 
+try:
+    from websockets.asyncio.client import connect as ws_connect
+
+    _HEADERS = "additional_headers"
+except ImportError:  # websockets 12 and older
+    ws_connect, _HEADERS = websockets.connect, "extra_headers"
+
 class PureTalkError(Exception):
     def __init__(self, message: str = "failed", code: str = ""):
         super().__init__(message)
@@ -318,6 +325,7 @@ class Client:
         }
         self._ws = None
         self._rev = 0
+        self._old_server = False
         self._up: Optional[asyncio.Event] = None  # set while connected (created on start())
         self._last_rx = 0.0
         self._state_seq = 0  # counts state events (to wait for a fresh one)
@@ -426,14 +434,18 @@ class Client:
 
     def _ws_url(self) -> str:
         base = re.sub(r"^http", "ws", self.url)
-        return f"{base}/api/ws?token={urllib.parse.quote(self.token or '')}"
+        # A server that doesn't look at the header yet only knows the token in the address.
+        return f"{base}/api/ws" + (f"?token={urllib.parse.quote(self.token or '')}" if self._old_server else "")
 
     async def _run_forever(self) -> None:
         delay = 1
         while not self._stopping:
             try:
-                async with websockets.connect(
-                    self._ws_url(), max_size=2**22, ping_interval=None
+                async with ws_connect(
+                    self._ws_url(),
+                    max_size=2**22,
+                    ping_interval=None,
+                    **{_HEADERS: {"Authorization": f"Bearer {self.token or ''}"}},
                 ) as ws:
                     self._ws = ws
                     self._last_rx = time.monotonic()
@@ -455,8 +467,11 @@ class Client:
                         pinger.cancel()
             except asyncio.CancelledError:
                 raise
-            except websockets.exceptions.InvalidStatus as e:
-                code = getattr(e.response, "status_code", None)
+            except websockets.exceptions.InvalidHandshake as e:
+                code = getattr(getattr(e, "response", None), "status_code", None) or getattr(e, "status_code", None)
+                if code == 401 and not self._old_server:
+                    self._old_server = True
+                    continue
                 if code in (401, 403):
                     raise PureTalkError(
                         "The server refused the token (expired or revoked). Log in again."
