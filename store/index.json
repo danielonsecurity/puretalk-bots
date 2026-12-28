@@ -122,25 +122,25 @@
    "name": "AI character",
    "icon": "🧠",
    "category": "ai",
-   "tagline": "A character you describe, who chats along in the room.",
-   "description": "Answers when someone says its name or replies to it. You write who it is. What people say near it is sent to Groq, the AI service that writes its answers.",
+   "tagline": "A character you describe, who chats along in the room. Free, and fine in 18+ rooms.",
+   "description": "Answers when someone says its name or replies to it. You write who it is, and pick who writes its replies: the free AI Horde (no key needed, and can be explicit in 18+ rooms) or Groq (needs a free key, keeps it clean). Either way it stays in the room's lane: clean in normal rooms, adult only in 18+ ones.",
    "author": "danielonsecurity",
    "file": "examples/llmbot.py",
-   "bot_name": "MyGroqBot",
+   "bot_name": "MyAIBot",
+   "adult": true,
    "requires": [
     "groq"
    ],
    "commands": [
     [
-     "Hey MyGroqBot!",
+     "Hey MyAIBot!",
      "say its name to talk to it"
     ]
    ],
    "settings": [
     {
-     "line": "env.GROQ_API_KEY = \"your-key\"",
-     "help": "A free key from https://console.groq.com",
-     "required": true
+     "line": "env.BACKEND = \"horde\"",
+     "help": "Who writes its replies: horde (free, no key, allowed in 18+ rooms) or groq (needs a free key below, keeps it clean). Leave as horde if unsure."
     },
     {
      "line": "name = \"Rusty\"",
@@ -149,6 +149,14 @@
     {
      "line": "env.SYSTEM_PROMPT = \"You are Rusty, a grumpy pirate. Answer in one or two short sentences.\"",
      "help": "Who it is."
+    },
+    {
+     "line": "env.HORDE_API_KEY = \"\"",
+     "help": "For the horde backend, optional: a key from https://aihorde.net/register gives faster replies. Leave blank to share the free queue."
+    },
+    {
+     "line": "env.GROQ_API_KEY = \"your-key\"",
+     "help": "For the groq backend only: a free key from https://console.groq.com"
     }
    ]
   },
