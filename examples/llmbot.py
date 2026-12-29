@@ -166,6 +166,26 @@ def _system_prompt(room_type: str) -> str:
 # Matches the start of a new "Speaker:" turn, i.e. the model writing someone else's line.
 _NEW_TURN = re.compile(r"\n\s*[A-Za-z][\w .'\-]{0,24}:\s")
 
+# Characters a finished message may end on: sentence punctuation or a closing quote.
+_ENDERS = ".!?…\"')]}”’*"
+
+
+def _trim_dangling(reply: str) -> str:
+    """When a reply was cut off at the model's token budget it ends mid-word
+    ("...the whole controversy, i"). Fall back to the last complete sentence so we
+    never post a fragment. A reply that already ends cleanly is left untouched."""
+    reply = reply.rstrip()
+    if not reply:
+        return reply
+    last = reply[-1]
+    # Ends on punctuation/quote, or on a non-ASCII symbol (an emoji) — treat as complete.
+    if last in _ENDERS or ord(last) > 0x2000:
+        return reply
+    cut = max(reply.rfind(c) for c in ".!?…")
+    if cut > 0:
+        return reply[: cut + 1].rstrip()
+    return reply
+
 
 def _clean_reply(text: str) -> str:
     """Keep only the bot's own single chat message: drop any continuation where the model
@@ -185,7 +205,7 @@ def _clean_reply(text: str) -> str:
     reply = re.sub(r"(?m)^\s*#{1,6}\s*", "", reply)
     reply = re.sub(r"[ \t]+\n", "\n", reply)
     reply = re.sub(r"\n{3,}", "\n\n", reply)
-    return reply.strip()
+    return _trim_dangling(reply.strip())
 
 
 # -- Groq backend --------------------------------------------------------------
