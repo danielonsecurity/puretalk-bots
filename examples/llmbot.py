@@ -103,6 +103,19 @@ RED_LINES = (
     "Never ask for anyone's real age, location, or personal details."
 )
 
+# Baked-in behaviour, applied on top of whatever persona SYSTEM_PROMPT sets. This is
+# what keeps the bot reading like someone typing in a chat rather than writing a roleplay
+# script: one message, in its own voice, led by what it actually says.
+STYLE_RULES = (
+    f"You are in a live group text chat. Write ONE short message as {BOT_NAME} and nothing "
+    "else — the way a real person types in a chat, usually 1 to 3 sentences. Lead with what "
+    "you actually say; a brief action in *asterisks* is fine once in a while, but keep it "
+    "rare and short — most messages should be plain dialogue, not narration. Only speak for "
+    "yourself: never write another person's message, never continue the conversation on "
+    "their behalf, and never put a \"Name:\" label before your reply. Do not use **bold**, "
+    "headings (#), bullet lists, or other Markdown (PureTalk shows it as literal symbols)."
+)
+
 # Rate-limiting / anti-flooding settings (PureTalk rooms enforce rate limits)
 USER_COOLDOWN_SECONDS = 4.0  # Minimum seconds between replies to the same user
 GLOBAL_COOLDOWN_SECONDS = 1.5  # Minimum seconds between any two bot replies
@@ -147,7 +160,32 @@ _groq_client = None
 
 
 def _system_prompt(room_type: str) -> str:
-    return f"{SYSTEM_PROMPT}\n\n{RED_LINES}\n\nCurrent room type: {room_type}."
+    return f"{SYSTEM_PROMPT}\n\n{STYLE_RULES}\n\n{RED_LINES}\n\nCurrent room type: {room_type}."
+
+
+# Matches the start of a new "Speaker:" turn, i.e. the model writing someone else's line.
+_NEW_TURN = re.compile(r"\n\s*[A-Za-z][\w .'\-]{0,24}:\s")
+
+
+def _clean_reply(text: str) -> str:
+    """Keep only the bot's own single chat message: drop any continuation where the model
+    speaks for other people or slips into a script, and strip markup PureTalk shows raw."""
+    reply = (text or "").strip()
+    # A leading speaker label the model sometimes adds ("Roxy:" / "Roxy (you):").
+    reply = re.sub(rf"^{re.escape(BOT_NAME)}\s*(\(you\))?\s*:\s*", "", reply, flags=re.IGNORECASE)
+    # Cut where it starts a new turn, a script header, or a horizontal rule.
+    for marker in ("###", "\n---", "\n***", "\n___"):
+        i = reply.find(marker)
+        if i >= 0:
+            reply = reply[:i]
+    reply = _NEW_TURN.split(reply, maxsplit=1)[0]
+    # Markup that doesn't render in PureTalk. Keep single *asterisk* actions (a normal chat
+    # convention), but drop **bold**, headings and code ticks.
+    reply = reply.replace("**", "").replace("`", "")
+    reply = re.sub(r"(?m)^\s*#{1,6}\s*", "", reply)
+    reply = re.sub(r"[ \t]+\n", "\n", reply)
+    reply = re.sub(r"\n{3,}", "\n\n", reply)
+    return reply.strip()
 
 
 # -- Groq backend --------------------------------------------------------------
@@ -288,23 +326,19 @@ def _horde_generate(prompt: str, models: list[str], nsfw: bool, stop: list[str])
                 pass
 
 
-async def horde_reply(system: str, user: str, is_nsfw: bool) -> str | None:
-    prompt = f"{system}\n\n### Instruction:\n{user}\n\n### Response:\n"
-    stop = ["### Instruction:", "\n### ", f"\n{BOT_NAME}:"]
+async def horde_reply(system: str, transcript: str, sender: str, is_nsfw: bool) -> str | None:
+    # A plain chat transcript ending on the bot's own name reads as "type the next line",
+    # which roleplay models follow far better than a single Instruction/Response block —
+    # and it stops them re-running the whole dialogue (writing other people's turns).
+    prompt = f"{system}\n\n{transcript}\n{BOT_NAME}:"
+    stop = ["###", "\n\n", f"\n{BOT_NAME}:", f"\n{sender}:"]
     try:
         models = await asyncio.to_thread(_horde_pick_models)
         text = await asyncio.to_thread(_horde_generate, prompt, models, is_nsfw, stop)
     except Exception as exc:
         print(f"[{BOT_NAME}] Horde error: {exc}", file=sys.stderr)
         return None
-    reply = (text or "").strip()
-    if reply.lower().startswith(f"{BOT_NAME.lower()}:"):
-        reply = reply[len(BOT_NAME) + 1 :].strip()
-    for marker in ("### Instruction:", "\n###", "\n---", "---"):
-        i = reply.find(marker)
-        if i >= 0:
-            reply = reply[:i].strip()
-    return reply or None
+    return (text or "").strip() or None
 
 
 # -- shared reply path ---------------------------------------------------------
@@ -341,24 +375,30 @@ async def generate_reply(
     last_global_reply = now
     last_user_reply[sender.lower()] = now
 
-    prior = "\n".join(list(recent_chat[room_key])[:-1])
+    # recent_chat already holds this message and the bot's own lines. Relabel the bot's
+    # own turns from "{BOT_NAME} (you):" to plain "{BOT_NAME}:" so the transcript reads as
+    # one consistent conversation.
+    transcript = "\n".join(
+        line.replace(f"{BOT_NAME} (you):", f"{BOT_NAME}:", 1)
+        for line in recent_chat[room_key]
+    )
     room_type = "18+ NSFW room" if is_nsfw else "SFW room"
-    parts = []
-    if prior:
-        parts.append(f"Recent chat in the room (oldest first):\n{prior}")
-    parts.append(f"{trigger_note}\n{sender}: {body}")
     system = _system_prompt(room_type)
-    user = "\n\n".join(parts)
 
     generating = True
     try:
         if BACKEND == "horde":
-            reply = await horde_reply(system, user, is_nsfw)
+            reply = await horde_reply(system, transcript, sender, is_nsfw)
         else:
+            user = (
+                f"{trigger_note}\n\nRecent chat in the room (oldest first):\n{transcript}\n\n"
+                f"Write your next single chat message as {BOT_NAME}."
+            )
             reply = await groq_reply(system, user)
     finally:
         generating = False
 
+    reply = _clean_reply(reply or "")
     if not reply:
         return None
     return reply[: PURETALK_MAX_CHARS - 50]
